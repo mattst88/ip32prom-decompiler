@@ -323,8 +323,11 @@ fn format_known_addr_access(
     op_str: &str,
     offset: usize,
 ) -> Option<String> {
-    if !is_load_or_store(insn) {
-        return None;
+    if insn_is(insn, MipsInsn::MIPS_INS_LUI) {
+        let &(base_addr, disp) = ctx.section.discovery.known_addr_luis.get(&offset)?;
+        let name = ctx.sys_consts.lookup_register(base_addr, disp as i32)?;
+        let (dst, _) = op_str.split_once(',')?;
+        return Some(format!("{}\t{}, HI({})", mnemonic, dst, name));
     }
 
     let &(base_addr, disp) = ctx.section.discovery.known_addr_accesses.get(&offset)?;
@@ -332,7 +335,17 @@ fn format_known_addr_access(
     // Try to find a symbolic name for the displacement relative to the base address
     let disp_name = ctx.sys_consts.lookup_register(base_addr, disp as i32)?;
 
+    if insn_is(insn, MipsInsn::MIPS_INS_ADDIU) {
+        let (regs, _) = op_str.rsplit_once(',')?;
+        return Some(format!("{}\t{}, {}", mnemonic, regs, disp_name));
+    }
+
     let (data_reg, base_reg) = parse_mem_operand(op_str)?;
+    let disp_name = if i16::try_from(disp).is_ok() {
+        disp_name.to_string()
+    } else {
+        format!("LO({})", disp_name)
+    };
     Some(format!(
         "{}\t{}, {}{}",
         mnemonic, data_reg, disp_name, base_reg

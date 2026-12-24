@@ -3,10 +3,13 @@
 
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
+
+use crate::hardware::SystemConstants;
+use crate::mips::regs::gpr_name_to_number;
 
 /// Generate a label string from a prefix and address (e.g., "data_0xbfc00000").
 pub fn make_label(prefix: &str, addr: u32) -> String {
@@ -139,6 +142,51 @@ annotation_map!(
     String,
     "bss names"
 );
+
+annotation_map!(
+    /// Pointers to devices. The key is the address of a variable that holds a
+    /// device base ("BASE_GBE"), or of an instruction after which a register
+    /// does ("$a0 = BASE_MEC").
+    Pointers,
+    String,
+    "pointers"
+);
+
+impl Pointers {
+    /// Resolve the names to register numbers and base addresses.
+    pub fn resolve(&self, sys_consts: &SystemConstants) -> Result<DevicePointers> {
+        let mut pointers = DevicePointers::default();
+        for (&addr, value) in &self.0.0 {
+            let (reg, base_name) = match value.split_once(" = ") {
+                Some((reg, base_name)) => (Some(reg), base_name),
+                None => (None, value.as_str()),
+            };
+            let base = sys_consts
+                .lookup_device_base(base_name)
+                .with_context(|| format!("Unknown device {:?} at {:#x}", base_name, addr))?;
+            pointers.bases.insert(base);
+            if let Some(reg) = reg {
+                let reg_num = gpr_name_to_number(reg)
+                    .with_context(|| format!("Unknown register {:?} at {:#x}", reg, addr))?;
+                pointers.registers.insert(addr, (reg_num as usize, base));
+            } else {
+                pointers.variables.insert(addr, base);
+            }
+        }
+        Ok(pointers)
+    }
+}
+
+/// Resolved pointer annotations
+#[derive(Debug, Default)]
+pub struct DevicePointers {
+    /// Device base held by each variable
+    pub variables: HashMap<u32, u32>,
+    /// Register and the device base it holds after each instruction
+    pub registers: HashMap<u32, (usize, u32)>,
+    /// All device bases that are pointed to
+    pub bases: HashSet<u32>,
+}
 
 annotation_map!(
     /// Operand replacements for addresses: address -> (search -> replacement)
@@ -296,6 +344,7 @@ pub struct Annotations {
     pub operands: Operands,
     pub relocations: Relocations,
     pub bss_names: BssNames,
+    pub pointers: Pointers,
 }
 
 impl Annotations {
@@ -323,6 +372,14 @@ impl Annotations {
             BssNames::default()
         };
 
+        // Pointers are optional - use empty if file doesn't exist
+        let pointers_path = dir.join("pointers.json");
+        let pointers = if pointers_path.exists() {
+            Pointers::load_from_file(&pointers_path)?
+        } else {
+            Pointers::default()
+        };
+
         Ok(Annotations {
             labels,
             comments,
@@ -330,6 +387,7 @@ impl Annotations {
             operands,
             relocations,
             bss_names,
+            pointers,
         })
     }
 
@@ -392,6 +450,14 @@ impl Annotations {
             );
             for addr in self.funcs.keys() {
                 eprintln!("  {:#010x}: {:?}", addr, self.funcs.get(addr));
+            }
+            all_used = false;
+        }
+
+        if !self.pointers.is_empty() {
+            eprintln!("\nWarning: {} unused pointers:", self.pointers.len());
+            for addr in self.pointers.keys() {
+                eprintln!("  {:#010x}: {:?}", addr, self.pointers.get(addr));
             }
             all_used = false;
         }

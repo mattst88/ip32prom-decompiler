@@ -370,6 +370,12 @@ impl SystemConstants {
         self.devices.get(&base_addr)?.get(&offset).copied()
     }
 
+    /// Look up a device base address by name (e.g., "BASE_CRIME")
+    pub fn lookup_device_base(&self, name: &str) -> Option<u32> {
+        self.device_base_addrs()
+            .find(|base| self.constants.get(base) == Some(&name))
+    }
+
     /// Iterate over all device base addresses
     pub fn device_base_addrs(&self) -> impl Iterator<Item = u32> + '_ {
         self.devices.keys().copied()

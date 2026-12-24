@@ -97,6 +97,7 @@ pub fn process_all_sections(
     annotations: &mut Annotations,
     sys_consts: &SystemConstants,
 ) -> Result<(Vec<std::path::PathBuf>, Vec<Section>)> {
+    let pointers = annotations.pointers.resolve(sys_consts)?;
     let mut all_generated = Vec::new();
     let mut sections = Vec::new();
 
@@ -107,7 +108,10 @@ pub fn process_all_sections(
         // Add virtual subsections from relocation config
         section.add_relocations(&annotations.relocations);
 
-        section.analyze(cs, &annotations.funcs, &mut annotations.labels);
+        section.analyze(cs, &annotations.funcs, &pointers, &mut annotations.labels);
+        for &addr in &section.discovery.used_pointers {
+            annotations.pointers.remove(addr);
+        }
 
         let generated =
             generate_section_outputs(cs, &section, output_dir, annotations, sys_consts)?;

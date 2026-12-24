@@ -9,7 +9,7 @@ pub use code::discover_code;
 pub use strings::{discover_strings, escape_string, is_string_char};
 pub use types::*;
 
-use crate::annotations::{Functions, Labels, Relocations, make_label};
+use crate::annotations::{DevicePointers, Functions, Labels, Relocations, make_label};
 use crate::hardware::memmap::ROM_START;
 use crate::mips::format::label_for_addr;
 use crate::shdr::{
@@ -609,8 +609,14 @@ impl Section {
 
     /// Perform full analysis of this section.
     /// This discovers code, strings, memory access targets, and generates labels.
-    pub fn analyze(&mut self, cs: &Capstone, funcs: &Functions, labels: &mut Labels) {
-        discover_code(cs, self, funcs);
+    pub fn analyze(
+        &mut self,
+        cs: &Capstone,
+        funcs: &Functions,
+        pointers: &DevicePointers,
+        labels: &mut Labels,
+    ) {
+        discover_code(cs, self, funcs, pointers);
         // Compute function bounds using CFG analysis
         let blocks = crate::cfg::build_basic_blocks(cs, self, false);
         self.function_bounds = crate::cfg::compute_function_bounds(&blocks, self)

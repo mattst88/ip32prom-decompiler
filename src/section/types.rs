@@ -196,9 +196,18 @@ pub struct RegisterTracker {
     /// This is used after ADDIU/ORI completes an address construction,
     /// so subsequent load/stores with non-zero offsets can still be recognized.
     pub known_addrs: RegisterState<u32>,
+    /// Registers holding a device base plus a lui, for offsets that don't fit in 16 bits
+    pub high_offsets: RegisterState<HighOffset>,
     /// Known addresses saved in the stack frame and the size of the store that
     /// saved them, by offset from `$sp`
     pub stack: HashMap<i64, (u32, u8)>,
+}
+
+/// A device base with the upper half of a register offset added to it
+#[derive(Debug, Clone, Copy)]
+pub struct HighOffset {
+    pub base: u32,
+    pub lui: LuiState,
 }
 
 /// GPR number of the stack pointer
@@ -209,6 +218,7 @@ impl RegisterTracker {
     pub fn clear(&mut self, reg: usize) {
         self.lui.clear(reg);
         self.known_addrs.clear(reg);
+        self.high_offsets.clear(reg);
         if reg == SP {
             self.stack.clear();
         }
@@ -218,6 +228,7 @@ impl RegisterTracker {
     pub fn copy(&mut self, src_reg: usize, dst_reg: usize) {
         self.lui.copy(src_reg, dst_reg);
         self.known_addrs.copy(src_reg, dst_reg);
+        self.high_offsets.copy(src_reg, dst_reg);
         if dst_reg == SP {
             self.stack.clear();
         }
@@ -242,6 +253,7 @@ impl RegisterTracker {
     pub fn clear_caller_saved(&mut self) {
         for reg in (1..=15).chain([24, 25]) {
             self.known_addrs.clear(reg);
+            self.high_offsets.clear(reg);
         }
     }
 }
@@ -380,4 +392,9 @@ pub struct DiscoveryResults {
     /// This captures indirect jumps where the target register has a known address
     /// (e.g., from KSEG1 OR patterns like: lui+addiu+or(KSEG1)+jr)
     pub indirect_jump_targets: HashMap<usize, usize>,
+    /// Maps lui instruction offsets to the lowest device register they are used
+    /// for, as (base_addr, register offset), when the lui is added to a known device base
+    pub known_addr_luis: HashMap<usize, (u32, i64)>,
+    /// Addresses of the pointer annotations that were used
+    pub used_pointers: HashSet<u32>,
 }

@@ -10,10 +10,10 @@ use capstone::prelude::*;
 use std::collections::{HashSet, VecDeque};
 
 use super::{
-    ConstructedAddr, DiscoveryResults, LuiState, RegisterState, RegisterTracker, SP, Section,
-    Signedness,
+    ConstructedAddr, DiscoveryResults, HighOffset, LuiState, RegisterState, RegisterTracker, SP,
+    Section, Signedness,
 };
-use crate::annotations::Functions;
+use crate::annotations::{DevicePointers, Functions};
 use crate::hardware::memmap::{
     BYTE_OFFSET, HI_BASE_RTC, HI_BASE_UART_1, HI_BASE_UART_2, HI_KSEG1, LO_BASE_UART_2,
 };
@@ -47,11 +47,23 @@ fn should_preserve_lui_state(hi_bits: u32, imm: i32) -> bool {
     false
 }
 
+/// Get the device base held by the variable at `addr`, if it is annotated as a pointer.
+fn load_pointer(
+    pointers: &DevicePointers,
+    addr: u32,
+    results: &mut DiscoveryResults,
+) -> Option<u32> {
+    let &base = pointers.variables.get(&addr)?;
+    results.used_pointers.insert(addr);
+    Some(base)
+}
+
 /// Handle ADDIU/ORI address construction pattern (lui + addiu/ori).
 /// Returns true if the instruction was handled.
 fn handle_addr_construction(
     operands: &[MipsOperand],
     offset: usize,
+    pointers: &DevicePointers,
     regs: &mut RegisterTracker,
     results: &mut DiscoveryResults,
     signedness: Signedness,
@@ -90,14 +102,21 @@ fn handle_addr_construction(
                 //   addiu $t8, $t8, BYTE_OFFSET
                 //   sb $t9, 0x3e00($t8)  <- should be tracked as constructed addr
                 if !should_preserve_lui_state(hi_bits, imm_val) {
-                    // Clear lui state for destination - address construction is complete
-                    regs.lui.clear(dst_num);
+                    // Address construction is complete, so forget the old contents
+                    regs.clear(dst_num);
                     // Track known address for potential future load/stores with displacement
                     regs.known_addrs.set(dst_num, addr.address());
                 } else if dst_num != src_num {
                     regs.clear(dst_num);
                 }
             } else {
+                // An offset from a device base is the address of a register
+                if signedness == Signedness::Signed
+                    && let Some(base) = regs.known_addrs.get(src_num)
+                    && pointers.bases.contains(&base)
+                {
+                    results.known_addr_accesses.insert(offset, (base, *imm));
+                }
                 // No valid lui state, clear any existing state for destination
                 regs.clear(dst_num);
             }
@@ -107,12 +126,32 @@ fn handle_addr_construction(
     false
 }
 
-/// Process an instruction for lui state tracking
-/// Updates the lui_state based on the instruction and records any constructed addresses
-fn process_insn_for_lui_state(
+/// Track the effect of an instruction on the registers, then apply the pointer
+/// annotation for its address, if there is one.
+fn process_insn(
     cs: &Capstone,
     insn: &capstone::Insn,
     offset: usize,
+    pointers: &DevicePointers,
+    regs: &mut RegisterTracker,
+    results: &mut DiscoveryResults,
+) {
+    process_insn_operands(cs, insn, offset, pointers, regs, results);
+
+    let addr = insn.address() as u32;
+    if let Some(&(reg, base)) = pointers.registers.get(&addr) {
+        regs.clear(reg);
+        regs.known_addrs.set(reg, base);
+        results.used_pointers.insert(addr);
+    }
+}
+
+/// Updates the register state based on the instruction and records any constructed addresses
+fn process_insn_operands(
+    cs: &Capstone,
+    insn: &capstone::Insn,
+    offset: usize,
+    pointers: &DevicePointers,
     regs: &mut RegisterTracker,
     results: &mut DiscoveryResults,
 ) {
@@ -131,6 +170,8 @@ fn process_insn_for_lui_state(
         && let (MipsOperand::Reg(dst), MipsOperand::Imm(imm)) = (&operands[0], &operands[1])
         && let Some(dst_reg) = capstone_reg_to_gpr_num(*dst)
     {
+        // Forget the old contents since we're starting a new construction
+        regs.clear(dst_reg);
         regs.lui.set(
             dst_reg,
             LuiState {
@@ -138,20 +179,32 @@ fn process_insn_for_lui_state(
                 bits: *imm as u32,
             },
         );
-        // Clear known address since we're starting a new construction
-        regs.known_addrs.clear(dst_reg);
         return;
     }
 
     // ADDIU: Check for address construction with signed displacement
     if insn_is(insn, MipsInsn::MIPS_INS_ADDIU) {
-        handle_addr_construction(&operands, offset, regs, results, Signedness::Signed);
+        handle_addr_construction(
+            &operands,
+            offset,
+            pointers,
+            regs,
+            results,
+            Signedness::Signed,
+        );
         return;
     }
 
     // ORI: Check for address construction with unsigned displacement
     if insn_is(insn, MipsInsn::MIPS_INS_ORI) {
-        handle_addr_construction(&operands, offset, regs, results, Signedness::Unsigned);
+        handle_addr_construction(
+            &operands,
+            offset,
+            pointers,
+            regs,
+            results,
+            Signedness::Unsigned,
+        );
         return;
     }
 
@@ -175,6 +228,18 @@ fn process_insn_for_lui_state(
                         regs.stack.insert(mem.disp(), (addr, size));
                     }
                 }
+            } else if let Some(high) = regs.high_offsets.get(base_reg) {
+                // Device base + lui + load/store displacement
+                let reg_offset = ((high.lui.bits as i64) << 16) + mem.disp();
+                results
+                    .known_addr_accesses
+                    .insert(offset, (high.base, reg_offset));
+                // A lui can be shared, so name it after the lowest register it is used for
+                results
+                    .known_addr_luis
+                    .entry(high.lui.lui_offset)
+                    .and_modify(|(_, lowest)| *lowest = reg_offset.min(*lowest))
+                    .or_insert((high.base, reg_offset));
             } else if base_reg != 0
                 && let Some(lui_info) = regs.lui.get(base_reg)
             {
@@ -192,18 +257,23 @@ fn process_insn_for_lui_state(
                     .or_insert(addr);
                 // Always record for this instruction
                 results.constructed_addrs.insert(offset, addr);
+                loaded = load_pointer(pointers, addr.address(), results);
             } else if base_reg != 0
                 && let Some(known_addr) = regs.known_addrs.get(base_reg)
-                && mem.disp() != 0
             {
+                let addr = known_addr.wrapping_add(mem.disp() as u32);
+                loaded = load_pointer(pointers, addr, results);
+
                 // Case 2: Base register has a known constructed address (lui + addiu + load/store)
                 // with a non-zero displacement. Record base address and displacement separately
                 // so we can look up symbolic names for the displacement.
                 // Record in known_addr_accesses for formatting (not constructed_addrs,
                 // which would trigger label generation)
-                results
-                    .known_addr_accesses
-                    .insert(offset, (known_addr, mem.disp()));
+                if mem.disp() != 0 || pointers.bases.contains(&known_addr) {
+                    results
+                        .known_addr_accesses
+                        .insert(offset, (known_addr, mem.disp()));
+                }
             }
         }
         // Clear lui state and known address for destination register of load instructions
@@ -240,6 +310,25 @@ fn process_insn_for_lui_state(
         return;
     }
 
+    // ADDU of a device base and a lui, for register offsets that don't fit in 16 bits
+    if insn_is(insn, MipsInsn::MIPS_INS_ADDU)
+        && let (MipsOperand::Reg(dst), MipsOperand::Reg(src0), MipsOperand::Reg(src1)) =
+            (&operands[0], &operands[1], &operands[2])
+        && let (Some(dst_num), Some(src0_num), Some(src1_num)) = (
+            capstone_reg_to_gpr_num(*dst),
+            capstone_reg_to_gpr_num(*src0),
+            capstone_reg_to_gpr_num(*src1),
+        )
+        && let Some((base, lui)) = [(src0_num, src1_num), (src1_num, src0_num)]
+            .into_iter()
+            .find_map(|(base, lui)| Some((regs.known_addrs.get(base)?, regs.lui.get(lui)?)))
+        && pointers.bases.contains(&base)
+    {
+        regs.clear(dst_num);
+        regs.high_offsets.set(dst_num, HighOffset { base, lui });
+        return;
+    }
+
     // Shifts by 32 come in pairs that sign or zero extend a 32-bit address
     if insn_in(
         insn,
@@ -272,6 +361,7 @@ fn process_insn_for_lui_state(
         // longer holds the known address
         if let Some(dst_num) = capstone_reg_to_gpr_num(*dst) {
             regs.known_addrs.clear(dst_num);
+            regs.high_offsets.clear(dst_num);
         }
         return;
     }
@@ -306,8 +396,8 @@ fn process_insn_for_lui_state(
         {
             // Propagate the known address to the destination register
             // The KSEG1 OR doesn't change the underlying function identity
+            regs.clear(dst_num);
             regs.known_addrs.set(dst_num, func_addr);
-            regs.lui.clear(dst_num);
             return;
         }
 
@@ -342,6 +432,7 @@ fn process_delay_slot(
     cs: &Capstone,
     section: &Section,
     offset: usize,
+    pointers: &DevicePointers,
     regs: &mut RegisterTracker,
     results: &mut DiscoveryResults,
 ) {
@@ -352,7 +443,7 @@ fn process_delay_slot(
     let delay_code = &section.data[delay_offset..];
     let delay_addr = section.offset_to_addr(delay_offset);
     with_single_insn(cs, delay_code, delay_addr.into(), |insn| {
-        process_insn_for_lui_state(cs, insn, delay_offset, regs, results);
+        process_insn(cs, insn, delay_offset, pointers, regs, results);
     });
 }
 
@@ -364,6 +455,7 @@ fn process_visited_target(
     cs: &Capstone,
     section: &Section,
     offset: usize,
+    pointers: &DevicePointers,
     regs: &mut RegisterTracker,
     results: &mut DiscoveryResults,
 ) {
@@ -373,9 +465,9 @@ fn process_visited_target(
     let code = &section.data[offset..];
     let addr = section.offset_to_addr(offset);
     with_single_insn(cs, code, addr.into(), |insn| {
-        process_insn_for_lui_state(cs, insn, offset, regs, results);
+        process_insn(cs, insn, offset, pointers, regs, results);
         if is_branch(cs, insn) {
-            process_delay_slot(cs, section, offset, regs, results);
+            process_delay_slot(cs, section, offset, pointers, regs, results);
         }
     });
 }
@@ -486,6 +578,7 @@ fn process_branch_target(
     section: &mut Section,
     visited: &HashSet<usize>,
     queue: &mut VecDeque<(usize, RegisterTracker)>,
+    pointers: &DevicePointers,
     regs: &RegisterTracker,
     results: &mut DiscoveryResults,
 ) {
@@ -500,7 +593,14 @@ fn process_branch_target(
             queue.push_back((target_offset, regs.clone()));
         } else {
             let mut path_regs = regs.clone();
-            process_visited_target(cs, section, target_offset, &mut path_regs, results);
+            process_visited_target(
+                cs,
+                section,
+                target_offset,
+                pointers,
+                &mut path_regs,
+                results,
+            );
         }
     }
 }
@@ -510,7 +610,12 @@ fn process_branch_target(
 /// This function walks through the section's code, following branches and jumps,
 /// to identify all reachable code. It also tracks LUI state to detect address
 /// construction patterns (lui + addiu/ori/load/store).
-pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
+pub fn discover_code(
+    cs: &Capstone,
+    section: &mut Section,
+    funcs: &Functions,
+    pointers: &DevicePointers,
+) {
     if section.shdr.is_data() {
         return;
     }
@@ -528,7 +633,7 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
         if visited.contains(&offset) {
             // Offset already visited, but we may have lui state that needs to be paired
             // with instructions at this offset.
-            process_visited_target(cs, section, offset, &mut regs, &mut results);
+            process_visited_target(cs, section, offset, pointers, &mut regs, &mut results);
             continue;
         }
 
@@ -551,7 +656,7 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
             section.mark_code(current_offset);
 
             // Process instruction for lui state tracking
-            process_insn_for_lui_state(cs, insn, current_offset, &mut regs, &mut results);
+            process_insn(cs, insn, current_offset, pointers, &mut regs, &mut results);
 
             if is_branch(cs, insn) {
                 // Record this as a branch instruction for CFG construction
@@ -568,7 +673,14 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
                 if delay_slot_offset < section.data.len() {
                     section.mark_code(delay_slot_offset);
                     visited.insert(delay_slot_offset);
-                    process_delay_slot(cs, section, current_offset, &mut regs, &mut results);
+                    process_delay_slot(
+                        cs,
+                        section,
+                        current_offset,
+                        pointers,
+                        &mut regs,
+                        &mut results,
+                    );
                 }
 
                 // Resolve target address: immediate target or indirect via known register
@@ -593,6 +705,7 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
                         section,
                         &visited,
                         &mut queue,
+                        pointers,
                         &regs,
                         &mut results,
                     );
@@ -645,8 +758,27 @@ mod tests {
     const JR_RA: u32 = 0x03e00008;
     const NOP: u32 = 0;
 
+    const DEVICE: u32 = 0xb600_0000;
+    const LUI_T0_VAR: u32 = 0x3c088106; // lui $t0, 0x8106
+    const LW_T0_VAR: u32 = 0x8d080a88; // lw $t0, 0xa88($t0)
+    const SW_8_T0: u32 = 0xad000008; // sw $zero, 8($t0)
+
     /// Discover `code` and return the known accesses, keyed by instruction index.
     fn known_accesses(code: &[u32]) -> Vec<(usize, (u32, i64))> {
+        accesses_with_pointers(code, &DevicePointers::default())
+    }
+
+    /// The same, with a variable at 0x81060a88 that points to a device.
+    fn device_accesses(code: &[u32]) -> Vec<(usize, (u32, i64))> {
+        let pointers = DevicePointers {
+            variables: [(0x8106_0a88, DEVICE)].into(),
+            bases: [DEVICE].into(),
+            ..Default::default()
+        };
+        accesses_with_pointers(code, &pointers)
+    }
+
+    fn accesses_with_pointers(code: &[u32], pointers: &DevicePointers) -> Vec<(usize, (u32, i64))> {
         let mut data = vec![0; SHDR_SIZE];
         data.extend(code.iter().flat_map(|insn| insn.to_be_bytes()));
         data.extend([0; 4]); // checksum
@@ -666,6 +798,7 @@ mod tests {
             &create_capstone().unwrap(),
             &mut section,
             &Functions::default(),
+            pointers,
         );
 
         let mut accesses: Vec<_> = section
@@ -783,5 +916,67 @@ mod tests {
             JR_RA, NOP,
         ];
         assert_eq!(known_accesses(&code), []);
+    }
+
+    #[test]
+    fn test_device_pointer_from_variable() {
+        let code = [LUI_T0_VAR, LW_T0_VAR, SW_8_T0, JR_RA, NOP];
+        assert_eq!(device_accesses(&code), [(2, (DEVICE, 8))]);
+    }
+
+    #[test]
+    fn test_device_pointer_with_high_offset() {
+        let code = [
+            LUI_T0_VAR, LW_T0_VAR, 0x3c090001, // lui $t1, 1
+            0x01094821, // addu $t1, $t0, $t1
+            0xad200004, // sw $zero, 4($t1)
+            JR_RA, NOP,
+        ];
+        assert_eq!(device_accesses(&code), [(4, (DEVICE, 0x10004))]);
+    }
+
+    #[test]
+    fn test_indexed_device_pointer_has_no_known_address() {
+        let code = [
+            LUI_T0_VAR, LW_T0_VAR, 0x010a4021, // addu $t0, $t0, $t2
+            SW_8_T0, JR_RA, NOP,
+        ];
+        assert_eq!(device_accesses(&code), []);
+    }
+
+    #[test]
+    fn test_partial_load_of_device_pointer() {
+        let code = [
+            LUI_T0_VAR, 0x91080a88, // lbu $t0, 0xa88($t0)
+            SW_8_T0, JR_RA, NOP,
+        ];
+        assert_eq!(device_accesses(&code), []);
+    }
+
+    #[test]
+    fn test_lui_replaces_high_offset() {
+        let code = [
+            LUI_T0_VAR, LW_T0_VAR, 0x3c090001, // lui $t1, 1
+            0x01094821, // addu $t1, $t0, $t1
+            0x3c098105, // lui $t1, 0x8105
+            0xad200004, // sw $zero, 4($t1)
+            JR_RA, NOP,
+        ];
+        assert_eq!(device_accesses(&code), []);
+    }
+
+    #[test]
+    fn test_kseg1_address_replaces_high_offset() {
+        let code = [
+            LUI_T0_VAR, LW_T0_VAR, 0x3c090001, // lui $t1, 1
+            0x01094821, // addu $t1, $t0, $t1
+            0x3c0a8105, // lui $t2, 0x8105
+            0x254a1000, // addiu $t2, $t2, 0x1000
+            0x3c0ba000, // lui $t3, 0xa000
+            0x016a4825, // or $t1, $t3, $t2
+            0xad200004, // sw $zero, 4($t1)
+            JR_RA, NOP,
+        ];
+        assert_eq!(device_accesses(&code), [(8, (0x8105_1000, 4))]);
     }
 }
