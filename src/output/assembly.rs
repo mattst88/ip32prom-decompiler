@@ -71,6 +71,46 @@ fn emit_label_and_function_header(
     Ok(())
 }
 
+/// Emit a decoded instruction with its annotations applied, falling back to
+/// `.word` if it can't be formatted for gas.
+fn emit_decoded_instruction(
+    w: &mut AssemblyWriter<OutputFile>,
+    ctx: &mut EmissionContext,
+    insn: &capstone::Insn,
+    offset: usize,
+    delay_slot: bool,
+) -> Result<()> {
+    let addr = ctx.section.offset_to_addr(offset);
+
+    // Build comment: combine user comment with unreachable marker if needed
+    let is_unreachable = ctx.section.control_flow.unreachable_code.contains(&offset);
+    let user_comment = ctx.comments.remove(addr);
+    let comment = build_comment(user_comment.as_deref(), is_unreachable);
+
+    if let Some(formatted) = format_instruction_for_gas(
+        ctx.cs,
+        insn,
+        ctx.section,
+        offset,
+        ctx.labels,
+        ctx.sys_consts,
+        ctx.bss_names,
+    ) {
+        // Apply operand replacements and magic constant replacement
+        let formatted = ctx.operands.apply_and_remove(addr, &formatted);
+        let formatted = replace_magic_constants(&formatted, ctx.sys_consts);
+        w.instruction(&formatted, delay_slot, comment.as_deref())
+    } else {
+        // Fallback to .word with disassembly comment for instructions we can't format
+        w.word_fallback(
+            read_word(&ctx.section.data, offset),
+            delay_slot,
+            Some(get_disasm_info(insn)),
+            comment.as_deref(),
+        )
+    }
+}
+
 /// Emit a single instruction at the given offset.
 /// Returns (new_offset, is_branch) where is_branch indicates if this instruction has a delay slot.
 fn emit_instruction(
@@ -86,58 +126,22 @@ fn emit_instruction(
     }
 
     let code_slice = &ctx.section.data[offset..offset + 4];
-    let word = read_word(&ctx.section.data, offset);
 
     emit_label_and_function_header(w, ctx, offset, addr)?;
 
     // Try to emit as actual instruction
-    let mut emitted_instruction = false;
-    let mut current_is_branch = false;
-
     if let Ok(insns) = ctx.cs.disasm_all(code_slice, addr.into())
         && let Some(insn) = insns.iter().next()
     {
-        // Check if this instruction is a branch (has delay slot)
-        current_is_branch = is_branch(ctx.cs, insn);
-
-        // Build comment: combine user comment with unreachable marker if needed
-        let is_unreachable = ctx.section.control_flow.unreachable_code.contains(&offset);
-        let user_comment = ctx.comments.remove(addr);
-        let comment = build_comment(user_comment.as_deref(), is_unreachable);
-
-        // Try to format for gas
-        if let Some(formatted) = format_instruction_for_gas(
-            ctx.cs,
-            insn,
-            ctx.section,
-            offset,
-            ctx.labels,
-            ctx.sys_consts,
-            ctx.bss_names,
-        ) {
-            // Apply operand replacements and magic constant replacement
-            let formatted = ctx.operands.apply_and_remove(addr, &formatted);
-            let formatted = replace_magic_constants(&formatted, ctx.sys_consts);
-
-            w.instruction(&formatted, prev_was_branch, comment.as_deref())?;
-        } else {
-            // Fallback to .word with disassembly comment for instructions we can't format
-            w.word_fallback(
-                word,
-                prev_was_branch,
-                Some(get_disasm_info(insn)),
-                comment.as_deref(),
-            )?;
-        }
-        emitted_instruction = true;
+        emit_decoded_instruction(w, ctx, insn, offset, prev_was_branch)?;
+        return Ok((offset + 4, is_branch(ctx.cs, insn)));
     }
 
-    if !emitted_instruction {
-        let user_comment = ctx.comments.remove(addr);
-        w.word_fallback(word, prev_was_branch, None, user_comment.as_deref())?;
-    }
+    let word = read_word(&ctx.section.data, offset);
+    let user_comment = ctx.comments.remove(addr);
+    w.word_fallback(word, prev_was_branch, None, user_comment.as_deref())?;
 
-    Ok((offset + 4, current_is_branch))
+    Ok((offset + 4, false))
 }
 
 /// Get fill byte and word values for a padding data type.
@@ -557,13 +561,12 @@ fn emit_initial_instructions(
 ) -> Result<()> {
     for offset in [0usize, 4usize] {
         let addr = ctx.section.offset_to_addr(offset);
-        let word = read_word(&ctx.section.data, offset);
 
         emit_label_and_function_header(w, ctx, offset, addr)?;
 
         if ctx.section.shdr.is_data() {
             // Data sections: emit as .word
-            w.int_hex(word)?;
+            w.int_hex(read_word(&ctx.section.data, offset))?;
         } else {
             // Code sections: emit as instructions
             let code_slice = &ctx.section.data[offset..offset + 4];
@@ -584,22 +587,7 @@ fn emit_initial_instructions(
                 );
             }
 
-            if let Some(formatted) = format_instruction_for_gas(
-                ctx.cs,
-                insn,
-                ctx.section,
-                offset,
-                ctx.labels,
-                ctx.sys_consts,
-                ctx.bss_names,
-            ) {
-                let formatted = ctx.operands.apply_and_remove(addr, &formatted);
-                let formatted = replace_magic_constants(&formatted, ctx.sys_consts);
-                w.instruction(&formatted, delay_slot, None)?;
-            } else {
-                // Fall back to .word with disassembly comment
-                w.word_fallback(word, delay_slot, Some(get_disasm_info(insn)), None)?;
-            }
+            emit_decoded_instruction(w, ctx, insn, offset, delay_slot)?;
         }
     }
 
