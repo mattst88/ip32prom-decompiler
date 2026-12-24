@@ -662,6 +662,10 @@ fn emit_ip32_definitions(file: &mut File, sys_consts: &SystemConstants) -> Resul
     emit_define!(file, "MACE_ETH_MCL_RECEIVE_FIFO(x)", "((x) + 0x100)")?;
     writeln!(file)?;
 
+    // Size of the driver's receive buffers, not a hardware value
+    emit_define!(file, "ETH_RX_BUFFER_SIZE", "0x800")?;
+    writeln!(file)?;
+
     // PS/2 Interface Registers
     // mace.pdf, page 140, TABLE 70. PS/2 Interface Registers
     writeln!(file, "/* MACE PS/2 Interface Registers */")?;
