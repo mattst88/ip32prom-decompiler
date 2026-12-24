@@ -24,8 +24,8 @@ use crate::hardware::memmap::{
     ARCS_SPB_OFFSET_GE_VECTOR, ARCS_SPB_OFFSET_LENGTH, ARCS_SPB_OFFSET_PRIVATE_VECTOR,
     ARCS_SPB_OFFSET_PRIVATE_VECTOR_LENGTH, ARCS_SPB_OFFSET_RESTART_BLOCK, ARCS_SPB_OFFSET_REVISION,
     ARCS_SPB_OFFSET_SIGNATURE, ARCS_SPB_OFFSET_UTLB_MISS_VECTOR, ARCS_SPB_OFFSET_VERSION,
-    BASE_AUDIO, BASE_CRIME, BASE_I2C, BASE_ISA, BASE_KBD_MS, BASE_MACE_PCI, BASE_RENDER, BASE_RTC,
-    DEBUG_UART_BASE, FIRMWARE_VECTOR, FV_OFFSET_ADD_CHILD, FV_OFFSET_CLOSE,
+    BASE_AUDIO, BASE_CRIME, BASE_GBE, BASE_I2C, BASE_ISA, BASE_KBD_MS, BASE_MACE_PCI, BASE_RENDER,
+    BASE_RTC, DEBUG_UART_BASE, FIRMWARE_VECTOR, FV_OFFSET_ADD_CHILD, FV_OFFSET_CLOSE,
     FV_OFFSET_DELETE_COMPONENT, FV_OFFSET_ENTER_INTERACTIVE_MODE, FV_OFFSET_EXECUTE,
     FV_OFFSET_FLUSH_ALL_CACHES, FV_OFFSET_GET_CHILD, FV_OFFSET_GET_COMPONENT,
     FV_OFFSET_GET_CONFIGURATION_DATA, FV_OFFSET_GET_DIRECTORY_ENTRY, FV_OFFSET_GET_DISPLAY_STATUS,
@@ -38,8 +38,8 @@ use crate::hardware::memmap::{
     FV_OFFSET_SET_FILE_INFORMATION, FV_OFFSET_TEST_UNICODE_CHARACTER, FV_OFFSET_WRITE, KSEG0,
     KSEG1, KSEG2, MACE_ETHERNET, MACE_ISA_EXTERNAL, MACE_PCI, MACE_PERIPHERAL,
     MACE_PERIPHERAL_AUDIO, MACE_PERIPHERAL_I2C, MACE_PERIPHERAL_ISA, MACE_PERIPHERAL_KBD_MS,
-    MACE_PERIPHERAL_UST, PHYS_ADDR_MASK, PHYS_BASE_CRIME, PHYS_BASE_MACE, PHYS_BASE_RENDER,
-    PHYS_SYSTEM_ROM, PRIVATE_VECTOR, RAM_VECTOR_CACHE_ERROR, RAM_VECTOR_GENERAL,
+    MACE_PERIPHERAL_UST, PHYS_ADDR_MASK, PHYS_BASE_CRIME, PHYS_BASE_GBE, PHYS_BASE_MACE,
+    PHYS_BASE_RENDER, PHYS_SYSTEM_ROM, PRIVATE_VECTOR, RAM_VECTOR_CACHE_ERROR, RAM_VECTOR_GENERAL,
     RAM_VECTOR_XTLB_REFILL, ROM_ALIGN, ROM_SIZE, RTSB_OFFSET_BOOT_MASTER_ID,
     RTSB_OFFSET_BOOT_STATUS, RTSB_OFFSET_CHECKSUM, RTSB_OFFSET_LENGTH, RTSB_OFFSET_NEXT_RSTB,
     RTSB_OFFSET_PROCESSOR_ID, RTSB_OFFSET_RESTART_ADDRESS, RTSB_OFFSET_REVISION,
@@ -151,6 +151,7 @@ pub fn generate_definitions_header(
     emit_cache_ops(&mut file)?;
     emit_ip32_definitions(&mut file, sys_consts)?;
     emit_crime_definitions(&mut file, sys_consts)?;
+    emit_gbe_definitions(&mut file, sys_consts)?;
     emit_rtc_definitions(&mut file, sys_consts)?;
     emit_bss_names(&mut file, bss_names)?;
 
@@ -589,6 +590,7 @@ fn emit_ip32_definitions(file: &mut OutputFile, sys_consts: &SystemConstants) ->
     writeln!(file, "/* IP32 Physical Addresses */")?;
     emit_define_hex!(file, PHYS_BASE_CRIME)?;
     emit_define_hex!(file, PHYS_BASE_RENDER)?;
+    emit_define_hex!(file, PHYS_BASE_GBE)?;
     emit_define_hex!(file, PHYS_BASE_MACE)?;
     // Hierarchical sub-entries for MACE
     writeln!(file, "#define  MACE_PCI\t\t\t  0x{:06x}", MACE_PCI)?;
@@ -616,6 +618,7 @@ fn emit_ip32_definitions(file: &mut OutputFile, sys_consts: &SystemConstants) ->
     writeln!(file, "/* IP32 Device Base Addresses */")?;
     emit_define!(file, "BASE_CRIME", "(KSEG1 | PHYS_BASE_CRIME)")?;
     emit_define!(file, "BASE_RENDER", "(KSEG1 | PHYS_BASE_RENDER)")?;
+    emit_define!(file, "BASE_GBE", "(KSEG1 | PHYS_BASE_GBE)")?;
     emit_define!(file, "BASE_MACE_PCI", "(KSEG1 | PHYS_BASE_MACE | MACE_PCI)")?;
     emit_define!(file, "BASE_MEC", "(KSEG1 | PHYS_BASE_MACE | MACE_ETHERNET)")?;
     emit_define!(file, "BASE_AUDIO", "(KSEG1 | PHYS_BASE_MACE | MACE_PERIPHERAL | MACE_PERIPHERAL_AUDIO)")?;
@@ -760,6 +763,15 @@ fn emit_crime_definitions(file: &mut OutputFile, sys_consts: &SystemConstants) -
     writeln!(file, "/* CRIME Rendering Engine Registers */")?;
     emit_device_registers(file, sys_consts, BASE_RENDER, 4, false)?;
     emit_define!(file, "CRIME_DE_START", "0x0800")?;
+    writeln!(file)?;
+
+    Ok(())
+}
+
+/// Emit GBE (graphics back end) register definitions
+fn emit_gbe_definitions(file: &mut OutputFile, sys_consts: &SystemConstants) -> Result<()> {
+    writeln!(file, "/* GBE Registers */")?;
+    emit_device_registers(file, sys_consts, BASE_GBE, 5, false)?;
     writeln!(file)?;
 
     Ok(())

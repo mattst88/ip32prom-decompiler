@@ -100,6 +100,7 @@ pub const RAM_VECTOR_GENERAL: u32 = KSEG0 | 0x180;
 /// Physical base addresses
 pub const PHYS_BASE_CRIME: u32 = 0x1400_0000;
 pub const PHYS_BASE_RENDER: u32 = 0x1500_0000;
+pub const PHYS_BASE_GBE: u32 = 0x1600_0000;
 pub const PHYS_BASE_MACE: u32 = 0x1f00_0000;
 pub const PHYS_SYSTEM_ROM: u32 = 0x1fc0_0000;
 
@@ -126,6 +127,7 @@ pub const MACE_ISA_RTC: u32 = 0x2_0000;
 /// Device base addresses (virtual, uncached via KSEG1)
 pub const BASE_CRIME: u32 = KSEG1 | PHYS_BASE_CRIME;
 pub const BASE_RENDER: u32 = KSEG1 | PHYS_BASE_RENDER;
+pub const BASE_GBE: u32 = KSEG1 | PHYS_BASE_GBE;
 pub const BASE_MACE_PCI: u32 = KSEG1 | PHYS_BASE_MACE | MACE_PCI;
 pub const BASE_MEC: u32 = KSEG1 | PHYS_BASE_MACE | MACE_ETHERNET;
 pub const BASE_AUDIO: u32 = KSEG1 | PHYS_BASE_MACE | MACE_PERIPHERAL | MACE_PERIPHERAL_AUDIO;
