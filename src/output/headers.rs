@@ -770,7 +770,7 @@ fn emit_bss_names(file: &mut OutputFile, bss_names: &BssNames) -> Result<()> {
     // Collect and sort by offset
     let mut entries: Vec<(u32, &str)> = bss_names
         .keys()
-        .filter_map(|k| Some((k, bss_names.get(k)?)))
+        .filter_map(|k| Some((k, bss_names.get(k)?.as_str())))
         .collect();
     entries.sort_by_key(|(offset, _)| *offset);
 

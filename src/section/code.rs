@@ -371,7 +371,7 @@ fn init_code_discovery_queue(
     }
 
     // Add known function addresses from functions.json
-    for addr in funcs.addresses() {
+    for addr in funcs.keys() {
         if let Some(offset) = section.addr_to_offset(addr)
             && offset < section.data.len()
         {

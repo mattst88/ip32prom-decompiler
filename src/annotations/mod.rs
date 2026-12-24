@@ -5,7 +5,8 @@ use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::ops::{Deref, DerefMut};
+use std::path::Path;
 
 /// Generate a label string from a prefix and address (e.g., "data_0xbfc00000").
 pub fn make_label(prefix: &str, addr: u32) -> String {
@@ -26,7 +27,7 @@ fn parse_hex_addr(s: &str) -> Result<u32> {
 }
 
 /// Load and deserialize a JSON file with standardized error context.
-fn load_json_file<T: serde::de::DeserializeOwned>(path: &PathBuf, description: &str) -> Result<T> {
+fn load_json_file<T: serde::de::DeserializeOwned>(path: &Path, description: &str) -> Result<T> {
     let file = File::open(path)
         .with_context(|| format!("Failed to open {} file {:?}", description, path))?;
     serde_json::from_reader(file)
@@ -39,7 +40,7 @@ fn load_json_file<T: serde::de::DeserializeOwned>(path: &PathBuf, description: &
 pub struct AddrMap<T>(HashMap<u32, T>);
 
 impl<T: serde::de::DeserializeOwned> AddrMap<T> {
-    pub fn load(path: &PathBuf, description: &str) -> Result<Self> {
+    pub fn load(path: &Path, description: &str) -> Result<Self> {
         let json = load_json_file(path, description)?;
         Self::from_entries(json).with_context(|| format!("Invalid {} file {:?}", description, path))
     }
@@ -82,166 +83,90 @@ impl<T: serde::de::DeserializeOwned> AddrMap<T> {
     }
 }
 
-impl AddrMap<String> {
-    pub fn get_str(&self, addr: u32) -> Option<&str> {
-        self.0.get(&addr).map(|s| s.as_str())
-    }
+/// Define an annotation type that wraps an `AddrMap` and derefs to it.
+/// Distinct types keep, for example, comments from being passed as labels.
+macro_rules! annotation_map {
+    ($(#[$attr:meta])* $name:ident, $value:ty, $description:literal) => {
+        $(#[$attr])*
+        #[derive(Debug, Default)]
+        pub struct $name(AddrMap<$value>);
+
+        impl $name {
+            pub fn load_from_file(path: &Path) -> Result<Self> {
+                Ok(Self(AddrMap::load(path, $description)?))
+            }
+        }
+
+        impl Deref for $name {
+            type Target = AddrMap<$value>;
+            fn deref(&self) -> &Self::Target {
+                &self.0
+            }
+        }
+
+        impl DerefMut for $name {
+            fn deref_mut(&mut self) -> &mut Self::Target {
+                &mut self.0
+            }
+        }
+    };
 }
 
-/// A newtype wrapper for `AddrMap<String>` that provides common string map operations.
-/// Types can wrap this and use Deref to get the common methods.
-#[derive(Debug, Default)]
-pub struct StringAddrMap(AddrMap<String>);
+annotation_map!(
+    /// Named labels for addresses (branch targets, function names, data labels)
+    Labels,
+    String,
+    "labels"
+);
 
-impl StringAddrMap {
-    fn load(path: &PathBuf, description: &str) -> Result<Self> {
-        Ok(Self(AddrMap::load(path, description)?))
-    }
+annotation_map!(
+    /// Comments for addresses
+    Comments,
+    String,
+    "comments"
+);
 
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
+annotation_map!(
+    /// Function descriptions for addresses
+    Functions,
+    String,
+    "functions"
+);
 
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
+annotation_map!(
+    /// BSS variable names for offsets
+    BssNames,
+    String,
+    "bss names"
+);
 
-    pub fn get(&self, addr: u32) -> Option<&str> {
-        self.0.get_str(addr)
-    }
-
-    pub fn remove(&mut self, addr: u32) -> Option<String> {
-        self.0.remove(addr)
-    }
-
-    pub fn insert(&mut self, addr: u32, value: String) {
-        self.0.insert(addr, value);
-    }
-
-    pub fn contains_key(&self, addr: u32) -> bool {
-        self.0.contains_key(addr)
-    }
-
-    pub fn keys(&self) -> impl Iterator<Item = u32> + '_ {
-        self.0.keys()
-    }
-}
-
-/// Named labels for addresses (branch targets, function names, data labels)
-#[derive(Debug, Default)]
-pub struct Labels(StringAddrMap);
+annotation_map!(
+    /// Operand replacements for addresses: address -> (search -> replacement)
+    Operands,
+    HashMap<String, String>,
+    "operands"
+);
 
 impl Labels {
-    pub fn load_from_file(path: &PathBuf) -> Result<Self> {
-        Ok(Self(StringAddrMap::load(path, "labels")?))
-    }
-
     /// Insert a generated label if one doesn't already exist.
     pub fn insert_generated(&mut self, addr: u32, prefix: Option<&str>) {
-        if self.0.contains_key(addr) {
+        if self.contains_key(addr) {
             return;
         }
         let label = make_label(prefix.unwrap_or("F_"), addr);
-        self.0.insert(addr, label);
+        self.insert(addr, label);
     }
 
     /// Check if any label exists in the given address range (exclusive of start)
     pub fn has_any_in_range(&self, start: u32, end: u32) -> bool {
-        ((start + 1)..end).any(|addr| self.0.contains_key(addr))
+        ((start + 1)..end).any(|addr| self.contains_key(addr))
     }
 }
-
-impl std::ops::Deref for Labels {
-    type Target = StringAddrMap;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-/// Comments for addresses
-#[derive(Debug, Default)]
-pub struct Comments(StringAddrMap);
-
-impl Comments {
-    pub fn load_from_file(path: &PathBuf) -> Result<Self> {
-        Ok(Self(StringAddrMap::load(path, "comments")?))
-    }
-
-    pub fn remove(&mut self, addr: u32) -> Option<String> {
-        self.0.remove(addr)
-    }
-}
-
-impl std::ops::Deref for Comments {
-    type Target = StringAddrMap;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-/// Function descriptions for addresses
-#[derive(Debug, Default)]
-pub struct Functions(StringAddrMap);
-
-impl Functions {
-    pub fn load_from_file(path: &PathBuf) -> Result<Self> {
-        Ok(Self(StringAddrMap::load(path, "functions")?))
-    }
-
-    pub fn addresses(&self) -> impl Iterator<Item = u32> + '_ {
-        self.0.keys()
-    }
-
-    pub fn remove(&mut self, addr: u32) -> Option<String> {
-        self.0.remove(addr)
-    }
-}
-
-impl std::ops::Deref for Functions {
-    type Target = StringAddrMap;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-/// BSS variable names for offsets
-#[derive(Debug, Default)]
-pub struct BssNames(StringAddrMap);
-
-impl BssNames {
-    pub fn load_from_file(path: &PathBuf) -> Result<Self> {
-        Ok(Self(StringAddrMap::load(path, "bss names")?))
-    }
-}
-
-impl std::ops::Deref for BssNames {
-    type Target = StringAddrMap;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-/// Operand replacements for addresses: address -> (search -> replacement)
-#[derive(Debug, Default)]
-pub struct Operands(AddrMap<HashMap<String, String>>);
 
 impl Operands {
-    pub fn load_from_file(path: &PathBuf) -> Result<Self> {
-        Ok(Operands(AddrMap::load(path, "operands")?))
-    }
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-    pub fn keys(&self) -> impl Iterator<Item = u32> + '_ {
-        self.0.keys()
-    }
-
     /// Apply replacements to an operand string for a given address and remove the entry
     pub fn apply_and_remove(&mut self, addr: u32, op_str: &str) -> String {
-        if let Some(rules) = self.0.remove(addr) {
+        if let Some(rules) = self.remove(addr) {
             let mut result = op_str.to_string();
             for (search, replace) in &rules {
                 result = replace_token(&result, search, replace);
@@ -326,7 +251,7 @@ pub struct Relocation {
 pub struct Relocations(Vec<Relocation>);
 
 impl Relocations {
-    pub fn load_from_file(path: &PathBuf) -> Result<Self> {
+    pub fn load_from_file(path: &Path) -> Result<Self> {
         let entries: Vec<RelocationEntry> = load_json_file(path, "relocations")?;
 
         let relocations = entries
@@ -498,7 +423,7 @@ mod tests {
     fn test_addr_map_valid() {
         let map = addr_map(r#"[{ "0x10": "a" }, { "0x20": "b" }, {}]"#).unwrap();
         assert_eq!(map.len(), 2);
-        assert_eq!(map.get_str(0x20), Some("b"));
+        assert_eq!(map.get(0x20).unwrap(), "b");
     }
 
     #[test]
