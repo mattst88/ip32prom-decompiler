@@ -2,8 +2,8 @@
 //! MIPS instruction identification and classification helpers.
 //!
 //! Note that Capstone's instruction classification for MIPS is often wrong or incomplete.
-//! Tested with capstone 0.12.0 / capstone-sys 0.16.0.
-//! (see `src/bin/check_groups.rs` for verification)
+//! Tested with capstone 0.14.0 / capstone-sys 0.18.0.
+//! (see `tests/capstone_assumptions.rs` for verification)
 //!
 //! Control-flow group assignments:
 //!
