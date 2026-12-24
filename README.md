@@ -49,6 +49,7 @@ The assembly files are made more comprehensible with various annotations and oth
 | [operands.json](annotations/operands.json) | Instruction operand replacements |
 | [relocations.json](annotations/relocations.json) | Code that executes at different addresses than stored |
 | [bss.json](annotations/bss.json) | Named BSS (uninitialized data) symbols |
+| [pointers.json](annotations/pointers.json) | Variables and registers that hold a device base address |
 
 The resulting assembly:
 
