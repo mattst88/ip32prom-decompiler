@@ -151,62 +151,48 @@ pub fn build_basic_blocks(
 ) -> BTreeMap<usize, BasicBlock> {
     let mut blocks: BTreeMap<usize, BasicBlock> = BTreeMap::new();
 
-    // Collect all code offsets sorted, optionally excluding unreachable code
+    // Whether an offset holds code that should be part of a block
+    let is_block_code = |offset: usize| {
+        section.data_types.get(&offset) == Some(&DataType::Code)
+            && !(exclude_unreachable && section.control_flow.unreachable_code.contains(&offset))
+    };
+
+    // Collect all code offsets sorted
     let mut code_offsets: Vec<usize> = section
         .data_types
-        .iter()
-        .filter(|(offset, dtype)| {
-            **dtype == DataType::Code
-                && (!exclude_unreachable || !section.control_flow.unreachable_code.contains(offset))
-        })
-        .map(|(offset, _)| *offset)
+        .keys()
+        .copied()
+        .filter(|&offset| is_block_code(offset))
         .collect();
     code_offsets.sort_unstable();
 
-    if code_offsets.is_empty() {
-        return blocks;
-    }
-
-    // Block boundaries: branch targets, function starts, instructions after branches
-    let mut block_starts: BTreeSet<usize> = BTreeSet::new();
-
-    // Add known boundaries (optionally excluding unreachable code)
-    for &offset in &section.control_flow.branch_targets {
-        if section.data_types.get(&offset) == Some(&DataType::Code)
-            && (!exclude_unreachable || !section.control_flow.unreachable_code.contains(&offset))
-        {
-            block_starts.insert(offset);
-        }
-    }
-    for &offset in &section.control_flow.function_starts {
-        if section.data_types.get(&offset) == Some(&DataType::Code)
-            && (!exclude_unreachable || !section.control_flow.unreachable_code.contains(&offset))
-        {
-            block_starts.insert(offset);
-        }
-    }
-
     // First code offset is always a block start
-    if let Some(&first) = code_offsets.first()
-        && (!exclude_unreachable || !section.control_flow.unreachable_code.contains(&first))
-    {
-        block_starts.insert(first);
-    }
+    let Some(&first) = code_offsets.first() else {
+        return blocks;
+    };
+    let mut block_starts = BTreeSet::from([first]);
 
-    // Find instructions after branches (they start new blocks)
+    // Branch targets and function starts begin new blocks
+    let control_flow = &section.control_flow;
+    block_starts.extend(
+        control_flow
+            .branch_targets
+            .iter()
+            .chain(&control_flow.function_starts)
+            .copied()
+            .filter(|&offset| is_block_code(offset)),
+    );
+
+    // Instructions after branches (and their delay slots) begin new blocks
     // Use cached branch_offsets to avoid re-disassembling every instruction
-    for &offset in &section.control_flow.branch_offsets {
-        if exclude_unreachable && section.control_flow.unreachable_code.contains(&offset) {
-            continue;
-        }
-        let after_delay = offset + 8;
-        if section.data_types.get(&after_delay) == Some(&DataType::Code)
-            && (!exclude_unreachable
-                || !section.control_flow.unreachable_code.contains(&after_delay))
-        {
-            block_starts.insert(after_delay);
-        }
-    }
+    block_starts.extend(
+        control_flow
+            .branch_offsets
+            .iter()
+            .filter(|&&offset| is_block_code(offset))
+            .map(|&offset| offset + 8)
+            .filter(|&offset| is_block_code(offset)),
+    );
 
     // Build blocks
     let block_starts_vec: Vec<usize> = block_starts.iter().copied().collect();

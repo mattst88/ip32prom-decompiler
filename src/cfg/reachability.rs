@@ -101,26 +101,16 @@ pub fn compute_reachable_functions(
         let caller_func = block_to_function.get(&offset).copied();
 
         for (target_offset, edge_type) in &block.successors {
-            if *edge_type == EdgeType::Call
+            // A jump to a function start (e.g., indirect jump via KSEG1 OR pattern)
+            // is treated as a call edge for reachability
+            if matches!(edge_type, EdgeType::Call | EdgeType::Jump)
                 && section.control_flow.function_starts.contains(target_offset)
+                && let Some(caller) = caller_func
             {
-                if let Some(caller) = caller_func {
-                    function_calls
-                        .entry(caller)
-                        .or_default()
-                        .insert(*target_offset);
-                }
-            } else if *edge_type == EdgeType::Jump
-                && section.control_flow.function_starts.contains(target_offset)
-            {
-                // Jump to a function start (e.g., indirect jump via KSEG1 OR pattern)
-                // Treat this as a call edge for reachability
-                if let Some(caller) = caller_func {
-                    function_calls
-                        .entry(caller)
-                        .or_default()
-                        .insert(*target_offset);
-                }
+                function_calls
+                    .entry(caller)
+                    .or_default()
+                    .insert(*target_offset);
             }
         }
     }
