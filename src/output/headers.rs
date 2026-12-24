@@ -837,6 +837,36 @@ fn emit_crime_definitions(file: &mut OutputFile, sys_consts: &SystemConstants) -
     emit_define!(file, "CRIME_DE_START", "0x0800")?;
     writeln!(file)?;
 
+    // crime.pdf, page 174, TABLE 7-7. The table appears to swap bits 8 and 9: the
+    // PROM sets bit 9 only where it also writes CRIME_DE_ROP, and crmfbreg.h agrees
+    writeln!(file, "/* CRIME Rendering Engine Register Bits */")?;
+    emit_define!(file, "CRIME_DE_DRAWMODE_PIXEL_XFER", "(1 << 21)")?;
+    emit_define!(file, "CRIME_DE_DRAWMODE_LINE_STIPPLE", "(1 << 19)")?;
+    emit_define!(file, "CRIME_DE_DRAWMODE_ROP", "(1 << 9)")?;
+    emit_define!(file, "CRIME_DE_DRAWMODE_COLOR_MASK", "(1 << 7)")?;
+    emit_define!(file, "CRIME_DE_DRAWMODE_BYTE_MASK", "(0xf << 3)")?;
+    // crime.pdf, page 175, TABLE 7-8. Bits 15:0 are half the line width in
+    // subpixels. The default direction is left to right, bottom to top.
+    emit_define!(file, "CRIME_DE_PRIM_LINE", "(1 << 24)")?;
+    emit_define!(file, "CRIME_DE_PRIM_RECTANGLE", "(3 << 24)")?;
+    emit_define!(file, "CRIME_DE_PRIM_RL", "(1 << 16)")?;
+    emit_define!(file, "CRIME_DE_PRIM_TB", "(2 << 16)")?;
+    // crime.pdf, page 177, TABLE 7-12
+    emit_define!(file, "CRIME_DE_STIPPLE_INDEX(x)", "((x) << 24)")?;
+    emit_define!(file, "CRIME_DE_STIPPLE_MAX_INDEX(x)", "((x) << 16)")?;
+    // crime.pdf, page 210, TABLE 7-23 lists the operations in order, without
+    // their values. The NetBSD crmfb driver also uses 3 to copy
+    emit_define!(file, "CRIME_DE_ROP_COPY", "3")?;
+    // The spec does not give the layout of the status register. These come from
+    // crmfbreg.h.
+    emit_define!(file, "CRIME_DE_STATUS_MTE_IDLE_SHIFT", "25")?;
+    emit_define!(file, "CRIME_DE_STATUS_LEVEL_SHIFT", "18")?;
+    emit_define!(file, "CRIME_DE_STATUS_LEVEL_MASK", "0x7f")?;
+    // crime.pdf, pages 184 and 185
+    emit_define!(file, "MTE_MODE_DST_LINEAR_A", "(4 << 2)")?;
+    emit_define!(file, "MTE_MODE_DST_ECC", "(1 << 0)")?;
+    writeln!(file)?;
+
     Ok(())
 }
 
