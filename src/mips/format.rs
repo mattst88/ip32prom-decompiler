@@ -29,6 +29,15 @@ const FUNCT_ADDU: u8 = 0x21;
 pub const CACHE_TYPE_MASK: u8 = 0x03; // Bits 0-1: cache type (I-cache, D-cache, etc.)
 pub const CACHE_OP_MASK: u8 = 0x1c; // Bits 2-4: cache operation
 
+/// Everything needed to format the instructions of a section.
+pub struct FormatContext<'a> {
+    pub cs: &'a Capstone,
+    pub section: &'a Section,
+    pub labels: &'a Labels,
+    pub sys_consts: &'a SystemConstants,
+    pub bss_names: &'a BssNames,
+}
+
 /// Split an operand string into individual comma-separated operands, trimming whitespace.
 fn split_operands(op_str: &str) -> Vec<&str> {
     op_str.split(',').map(|s| s.trim()).collect()
@@ -130,14 +139,20 @@ fn format_move_pseudo(insn: &capstone::Insn, op_str: &str) -> Option<String> {
 ///
 /// Returns Some(formatted) if we should emit "li" instead.
 fn format_li_pseudo(
+    ctx: &FormatContext,
     insn: &capstone::Insn,
     op_str: &str,
-    section: &Section,
     offset: usize,
 ) -> Option<String> {
     let is_addiu_or_ori =
         insn_is(insn, MipsInsn::MIPS_INS_ADDIU) || insn_is(insn, MipsInsn::MIPS_INS_ORI);
-    if !is_addiu_or_ori || section.discovery.constructed_addrs.contains_key(&offset) {
+    if !is_addiu_or_ori
+        || ctx
+            .section
+            .discovery
+            .constructed_addrs
+            .contains_key(&offset)
+    {
         return None;
     }
 
@@ -238,14 +253,12 @@ fn try_format_with_hilo(
 /// - BSS_HI/BSS_LO for addresses in BSS range
 /// - HI/LO or HI_UNSIGNED/LO_UNSIGNED macros for other addresses
 fn resolve_addr_macros(
+    ctx: &FormatContext,
     full_addr: u32,
     signedness: Signedness,
-    section: &Section,
-    labels: &Labels,
-    bss_names: &BssNames,
 ) -> (String, String) {
     // Try to get a label for this address - either from named labels or branch targets
-    if let Some(label) = resolve_label_for_addr(full_addr, section, labels) {
+    if let Some(label) = resolve_label_for_addr(full_addr, ctx.section, ctx.labels) {
         return (format!("%hi({})", label), format!("%lo({})", label));
     }
 
@@ -253,7 +266,7 @@ fn resolve_addr_macros(
 
     // Check if address is in BSS range (after rwdata and still in KSEG0)
     // BSS addresses use signed displacement and fall between bss_start and KSEG1
-    let (is_bss, bss_offset) = match section.bss_start() {
+    let (is_bss, bss_offset) = match ctx.section.bss_start() {
         Some(bs) if signedness == Signedness::Signed && full_addr >= bs && full_addr < KSEG1 => {
             (true, full_addr - bs)
         }
@@ -261,8 +274,8 @@ fn resolve_addr_macros(
     };
 
     (
-        format_addr_macro(true, is_bss, bss_offset, full_addr, suffix, bss_names),
-        format_addr_macro(false, is_bss, bss_offset, full_addr, suffix, bss_names),
+        format_addr_macro(true, is_bss, bss_offset, full_addr, suffix, ctx.bss_names),
+        format_addr_macro(false, is_bss, bss_offset, full_addr, suffix, ctx.bss_names),
     )
 }
 
@@ -270,18 +283,15 @@ fn resolve_addr_macros(
 /// Handles both %hi/%lo with labels for in-section addresses and HI/LO macros for external addresses.
 /// Returns Some(formatted) if the instruction is part of an address construction pattern.
 fn format_hilo_macros(
+    ctx: &FormatContext,
     insn: &capstone::Insn,
     mnemonic: &str,
     op_str: &str,
-    section: &Section,
     offset: usize,
-    labels: &Labels,
-    bss_names: &BssNames,
 ) -> Option<String> {
-    let addr_info = section.discovery.constructed_addrs.get(&offset)?;
+    let addr_info = ctx.section.discovery.constructed_addrs.get(&offset)?;
     let full_addr = addr_info.address();
-    let (hi_part, lo_part) =
-        resolve_addr_macros(full_addr, addr_info.signedness, section, labels, bss_names);
+    let (hi_part, lo_part) = resolve_addr_macros(ctx, full_addr, addr_info.signedness);
     try_format_with_hilo(insn, mnemonic, op_str, &hi_part, &lo_part)
 }
 
@@ -289,21 +299,20 @@ fn format_hilo_macros(
 /// This handles the pattern: lui + addiu + load/store where the load/store has a non-zero offset.
 /// Returns Some(formatted) if the instruction matches this pattern.
 fn format_known_addr_access(
+    ctx: &FormatContext,
     insn: &capstone::Insn,
     mnemonic: &str,
     op_str: &str,
-    section: &Section,
     offset: usize,
-    sys_consts: &SystemConstants,
 ) -> Option<String> {
     if !is_load_or_store(insn) {
         return None;
     }
 
-    let &(base_addr, disp) = section.discovery.known_addr_accesses.get(&offset)?;
+    let &(base_addr, disp) = ctx.section.discovery.known_addr_accesses.get(&offset)?;
 
     // Try to find a symbolic name for the displacement relative to the base address
-    let disp_name = sys_consts.lookup_register(base_addr, disp as i32)?;
+    let disp_name = ctx.sys_consts.lookup_register(base_addr, disp as i32)?;
 
     let (data_reg, base_reg) = parse_mem_operand(op_str)?;
     Some(format!(
@@ -318,21 +327,19 @@ fn format_known_addr_access(
 /// - `Some(None)` - instruction should fall back to .word output
 /// - `None` - not a branch instruction, continue with other processing
 fn format_branch_target(
-    cs: &Capstone,
+    ctx: &FormatContext,
     insn: &capstone::Insn,
     mnemonic: &str,
     op_str: &str,
-    section: &Section,
-    labels: &Labels,
 ) -> Option<Option<String>> {
     if !has_immediate_target(insn) {
         return None;
     }
 
-    let target = get_branch_target(cs, insn)?;
+    let target = get_branch_target(ctx.cs, insn)?;
 
     // Check if target is within this section and has a label
-    if let Some(label) = resolve_label_for_addr(target, section, labels) {
+    if let Some(label) = resolve_label_for_addr(target, ctx.section, ctx.labels) {
         // Handle beqzl/bnezl pseudo-instructions:
         // beql $rs, $zero, target -> beqzl $rs, target
         // bnel $rs, $zero, target -> bnezl $rs, target
@@ -381,11 +388,10 @@ fn format_branch_target(
 /// For lui instructions not part of a constructed address pair, check if the
 /// immediate value corresponds to the high 16 bits of a known constant.
 fn format_standalone_lui(
+    ctx: &FormatContext,
     insn: &capstone::Insn,
     op_str: &str,
-    section: &Section,
     offset: usize,
-    sys_consts: &SystemConstants,
 ) -> Option<String> {
     // Only handle lui instructions
     if !insn_is(insn, MipsInsn::MIPS_INS_LUI) {
@@ -393,7 +399,12 @@ fn format_standalone_lui(
     }
 
     // Skip if this lui is part of a constructed address pattern
-    if section.discovery.constructed_addrs.contains_key(&offset) {
+    if ctx
+        .section
+        .discovery
+        .constructed_addrs
+        .contains_key(&offset)
+    {
         return None;
     }
 
@@ -411,7 +422,7 @@ fn format_standalone_lui(
     let full_addr = imm << 16;
 
     // Look up if this is a known constant
-    let const_name = sys_consts.lookup_constant(full_addr)?;
+    let const_name = ctx.sys_consts.lookup_constant(full_addr)?;
 
     Some(format!("lui\t{}, HI({})", parts[0], const_name))
 }
@@ -419,13 +430,9 @@ fn format_standalone_lui(
 /// Format an instruction for gas output
 /// Handles CP0 register names and other syntax differences between Capstone and gas
 pub fn format_instruction_for_gas(
-    cs: &Capstone,
+    ctx: &FormatContext,
     insn: &capstone::Insn,
-    section: &Section,
     offset: usize,
-    labels: &Labels,
-    sys_consts: &SystemConstants,
-    bss_names: &BssNames,
 ) -> Option<String> {
     let mnemonic = insn.mnemonic()?;
     let op_str = insn.op_str().unwrap_or("");
@@ -436,31 +443,27 @@ pub fn format_instruction_for_gas(
     }
 
     // Handle "li" pseudo-instruction detection
-    if let Some(formatted) = format_li_pseudo(insn, op_str, section, offset) {
+    if let Some(formatted) = format_li_pseudo(ctx, insn, op_str, offset) {
         return Some(formatted);
     }
 
     // Handle constructed address patterns (HI/LO macros)
-    if let Some(formatted) =
-        format_hilo_macros(insn, mnemonic, op_str, section, offset, labels, bss_names)
-    {
+    if let Some(formatted) = format_hilo_macros(ctx, insn, mnemonic, op_str, offset) {
         return Some(formatted);
     }
 
     // Handle load/store with known base address + displacement
-    if let Some(formatted) =
-        format_known_addr_access(insn, mnemonic, op_str, section, offset, sys_consts)
-    {
+    if let Some(formatted) = format_known_addr_access(ctx, insn, mnemonic, op_str, offset) {
         return Some(formatted);
     }
 
     // Handle standalone lui with known base address constants
-    if let Some(formatted) = format_standalone_lui(insn, op_str, section, offset, sys_consts) {
+    if let Some(formatted) = format_standalone_lui(ctx, insn, op_str, offset) {
         return Some(formatted);
     }
 
     // Handle branch/jump instructions with immediate targets
-    if let Some(result) = format_branch_target(cs, insn, mnemonic, op_str, section, labels) {
+    if let Some(result) = format_branch_target(ctx, insn, mnemonic, op_str) {
         return result;
     }
 

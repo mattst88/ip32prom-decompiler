@@ -11,7 +11,7 @@ use std::path::Path;
 
 use crate::annotations::{Annotations, BssNames, Comments, Functions, Labels, Operands};
 use crate::hardware::SystemConstants;
-use crate::mips::format::{format_instruction_for_gas, replace_magic_constants};
+use crate::mips::format::{FormatContext, format_instruction_for_gas, replace_magic_constants};
 use crate::mips::insn::is_branch;
 use crate::output::util::{OutputFile, count_consecutive_words, create_output_file, read_word};
 use crate::output::writer::{AssemblyWriter, build_comment};
@@ -78,15 +78,14 @@ fn emit_decoded_instruction(
     let user_comment = ctx.comments.remove(addr);
     let comment = build_comment(user_comment.as_deref(), is_unreachable);
 
-    if let Some(formatted) = format_instruction_for_gas(
-        ctx.cs,
-        insn,
-        ctx.section,
-        offset,
-        ctx.labels,
-        ctx.sys_consts,
-        ctx.bss_names,
-    ) {
+    let format_ctx = FormatContext {
+        cs: ctx.cs,
+        section: ctx.section,
+        labels: ctx.labels,
+        sys_consts: ctx.sys_consts,
+        bss_names: ctx.bss_names,
+    };
+    if let Some(formatted) = format_instruction_for_gas(&format_ctx, insn, offset) {
         // Apply operand replacements and magic constant replacement
         let formatted = ctx.operands.apply_and_remove(addr, &formatted);
         let formatted = replace_magic_constants(&formatted, ctx.sys_consts);
