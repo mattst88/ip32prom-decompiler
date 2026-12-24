@@ -812,7 +812,7 @@ const MACROS_TEMPLATE: &str = r#"/* Auto-generated assembly macros */
  * WARNING: Do not use these with %hi/%lo assembler operators.
  */
 #define LO_UNSIGNED(x) ((x) & 0xffff)
-#define HI_UNSIGNED(x) ((x) >> 16)
+#define HI_UNSIGNED(x) (((x) >> 16) & 0xffff)
 
 /*
  * Macros for accessing BSS (uninitialized data).

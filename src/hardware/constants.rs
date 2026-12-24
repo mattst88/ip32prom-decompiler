@@ -70,6 +70,7 @@ impl SystemConstants {
             M!(SECONDS_IN_1_DAY),
             M!(SECONDS_IN_365_DAYS),
             M!(SECONDS_IN_366_DAYS),
+            (SECONDS_IN_1_DAY.wrapping_neg(), "-SECONDS_IN_1_DAY"),
             // Magic numbers
             M!(ARCS_MAGIC),
             M!(ELF_MAGIC),
