@@ -43,7 +43,7 @@ use crate::hardware::memmap::{
     RTSB_OFFSET_RESTART_ADDRESS, RTSB_OFFSET_REVISION, RTSB_OFFSET_SAVE_AREA_LENGTH,
     RTSB_OFFSET_SAVED_STATE_AREA, RTSB_OFFSET_SIGNATURE, RTSB_OFFSET_VERSION,
 };
-use crate::mips::format::{CACHE_OP_NAMES, CACHE_TYPE_NAMES};
+use crate::mips::format::{BRK_DIVZERO, BRK_OVERFLOW, CACHE_OP_NAMES, CACHE_TYPE_NAMES};
 use crate::mips::regs::{CP0_REG_NAMES, GPR_NAMES};
 use crate::shdr::{
     SECTION_TYPE_CODE, SECTION_TYPE_DATA, SECTION_TYPE_LOADABLE, SHDR_OFFSET_CHECKSUM,
@@ -182,6 +182,10 @@ fn emit_memory_segments(file: &mut OutputFile) -> Result<()> {
     emit_define_hex!(file, KSEG0)?;
     emit_define_hex!(file, KSEG1)?;
     emit_define_hex!(file, KSEG2)?;
+    writeln!(file)?;
+    writeln!(file, "/* Break codes emitted by the compiler for integer division */")?;
+    emit_define!(file, BRK_OVERFLOW)?;
+    emit_define!(file, BRK_DIVZERO)?;
     writeln!(file)?;
     writeln!(file, "/* Register Access */")?;
     emit_define!(file, "LO32_OFFSET", "0x04", "Offset to low 32 bits of 64-bit register (big-endian)")?;

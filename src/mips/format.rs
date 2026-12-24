@@ -29,6 +29,10 @@ const FUNCT_ADDU: u8 = 0x21;
 pub const CACHE_TYPE_MASK: u8 = 0x03; // Bits 0-1: cache type (I-cache, D-cache, etc.)
 pub const CACHE_OP_MASK: u8 = 0x1c; // Bits 2-4: cache operation
 
+/// Break codes the compiler uses to check integer division
+pub const BRK_OVERFLOW: u32 = 6;
+pub const BRK_DIVZERO: u32 = 7;
+
 /// Everything needed to format the instructions of a section.
 pub struct FormatContext<'a> {
     pub cs: &'a Capstone,
@@ -161,6 +165,20 @@ fn format_li_pseudo(
         return Some(format!("li\t{}, {}", parts[0], parts[2]));
     }
     None
+}
+
+/// Format the break instructions that check for division errors.
+/// Returns None for any other instruction or break code.
+fn format_break_code(insn: &capstone::Insn, op_str: &str) -> Option<String> {
+    if !insn_is(insn, MipsInsn::MIPS_INS_BREAK) {
+        return None;
+    }
+    let name = match op_str.parse() {
+        Ok(BRK_OVERFLOW) => "BRK_OVERFLOW",
+        Ok(BRK_DIVZERO) => "BRK_DIVZERO",
+        _ => return None,
+    };
+    Some(format!("break\t{}", name))
 }
 
 /// Parse load/store operand to extract data register and base register.
@@ -444,6 +462,11 @@ pub fn format_instruction_for_gas(
 
     // Handle "li" pseudo-instruction detection
     if let Some(formatted) = format_li_pseudo(ctx, insn, op_str, offset) {
+        return Some(formatted);
+    }
+
+    // Handle the compiler's integer division checks
+    if let Some(formatted) = format_break_code(insn, op_str) {
         return Some(formatted);
     }
 
