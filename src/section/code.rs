@@ -10,7 +10,8 @@ use capstone::prelude::*;
 use std::collections::{HashSet, VecDeque};
 
 use super::{
-    ConstructedAddr, DiscoveryResults, RegisterKnownAddrs, RegisterLuiState, Section, Signedness,
+    ConstructedAddr, DiscoveryResults, LuiState, RegisterLuiState, RegisterState, RegisterTracker,
+    Section, Signedness,
 };
 use crate::annotations::Functions;
 use crate::hardware::memmap::{
@@ -51,8 +52,7 @@ fn should_preserve_lui_state(hi_bits: u32, imm: i32) -> bool {
 fn handle_addr_construction(
     operands: &[MipsOperand],
     offset: usize,
-    lui_state: &mut RegisterLuiState,
-    known_addrs: &mut RegisterKnownAddrs,
+    regs: &mut RegisterTracker,
     results: &mut DiscoveryResults,
     signedness: Signedness,
 ) -> bool {
@@ -65,7 +65,7 @@ fn handle_addr_construction(
         if let (Some(dst_num), Some(src_num)) = (dst_reg, src_reg) {
             // Check if source register has valid lui state
             if src_num != 0
-                && let Some(lui_info) = lui_state.get(src_num).as_option()
+                && let Some(lui_info) = regs.lui.get(src_num)
             {
                 // Copy values from lui_info before any mutations
                 let lui_offset = lui_info.lui_offset;
@@ -91,17 +91,15 @@ fn handle_addr_construction(
                 //   sb $t9, 0x3e00($t8)  <- should be tracked as constructed addr
                 if !should_preserve_lui_state(hi_bits, imm_val) {
                     // Clear lui state for destination - address construction is complete
-                    lui_state.clear(dst_num);
+                    regs.lui.clear(dst_num);
                     // Track known address for potential future load/stores with displacement
-                    known_addrs.set(dst_num, addr.address(), lui_offset);
+                    regs.known_addrs.set(dst_num, addr.address());
                 } else if dst_num != src_num {
-                    lui_state.clear(dst_num);
-                    known_addrs.clear(dst_num);
+                    regs.clear(dst_num);
                 }
             } else {
                 // No valid lui state, clear any existing state for destination
-                lui_state.clear(dst_num);
-                known_addrs.clear(dst_num);
+                regs.clear(dst_num);
             }
             return true;
         }
@@ -115,8 +113,7 @@ fn process_insn_for_lui_state(
     cs: &Capstone,
     insn: &capstone::Insn,
     offset: usize,
-    lui_state: &mut RegisterLuiState,
-    known_addrs: &mut RegisterKnownAddrs,
+    regs: &mut RegisterTracker,
     results: &mut DiscoveryResults,
 ) {
     let Ok(detail) = cs.insn_detail(insn) else {
@@ -134,35 +131,27 @@ fn process_insn_for_lui_state(
         && let (MipsOperand::Reg(dst), MipsOperand::Imm(imm)) = (&operands[0], &operands[1])
         && let Some(dst_reg) = capstone_reg_to_gpr_num(*dst)
     {
-        lui_state.set(dst_reg, offset, *imm as u32);
+        regs.lui.set(
+            dst_reg,
+            LuiState {
+                lui_offset: offset,
+                bits: *imm as u32,
+            },
+        );
         // Clear known address since we're starting a new construction
-        known_addrs.clear(dst_reg);
+        regs.known_addrs.clear(dst_reg);
         return;
     }
 
     // ADDIU: Check for address construction with signed displacement
     if insn_is(insn, MipsInsn::MIPS_INS_ADDIU) {
-        handle_addr_construction(
-            &operands,
-            offset,
-            lui_state,
-            known_addrs,
-            results,
-            Signedness::Signed,
-        );
+        handle_addr_construction(&operands, offset, regs, results, Signedness::Signed);
         return;
     }
 
     // ORI: Check for address construction with unsigned displacement
     if insn_is(insn, MipsInsn::MIPS_INS_ORI) {
-        handle_addr_construction(
-            &operands,
-            offset,
-            lui_state,
-            known_addrs,
-            results,
-            Signedness::Unsigned,
-        );
+        handle_addr_construction(&operands, offset, regs, results, Signedness::Unsigned);
         return;
     }
 
@@ -172,7 +161,7 @@ fn process_insn_for_lui_state(
             && let Some(base_reg) = capstone_reg_to_gpr_num(mem.base())
         {
             if base_reg != 0
-                && let Some(lui_info) = lui_state.get(base_reg).as_option()
+                && let Some(lui_info) = regs.lui.get(base_reg)
             {
                 // Case 1: Base register has pending LUI state (lui + load/store pattern)
                 let addr = ConstructedAddr::new_memory_access(
@@ -189,7 +178,7 @@ fn process_insn_for_lui_state(
                 // Always record for this instruction
                 results.constructed_addrs.insert(offset, addr);
             } else if base_reg != 0
-                && let Some(known_info) = known_addrs.get(base_reg).as_option()
+                && let Some(known_addr) = regs.known_addrs.get(base_reg)
                 && mem.disp() != 0
             {
                 // Case 2: Base register has a known constructed address (lui + addiu + load/store)
@@ -199,7 +188,7 @@ fn process_insn_for_lui_state(
                 // which would trigger label generation)
                 results
                     .known_addr_accesses
-                    .insert(offset, (known_info.address, mem.disp()));
+                    .insert(offset, (known_addr, mem.disp()));
             }
         }
         // Clear lui state and known address for destination register of load instructions
@@ -208,8 +197,7 @@ fn process_insn_for_lui_state(
             && insn_in(insn, LOAD_INSNS)
         {
             // Only loads write to the destination; stores read from it
-            lui_state.clear(dst_num);
-            known_addrs.clear(dst_num);
+            regs.clear(dst_num);
         }
         return;
     }
@@ -220,16 +208,7 @@ fn process_insn_for_lui_state(
         && let (Some(dst_num), Some(src_num)) =
             (capstone_reg_to_gpr_num(*dst), capstone_reg_to_gpr_num(*src))
     {
-        if lui_state.get(src_num).as_option().is_some() {
-            lui_state.copy_from(src_num, dst_num);
-        } else {
-            lui_state.clear(dst_num);
-        }
-        if known_addrs.get(src_num).as_option().is_some() {
-            known_addrs.copy_from(src_num, dst_num);
-        } else {
-            known_addrs.clear(dst_num);
-        }
+        regs.copy(src_num, dst_num);
         return;
     }
 
@@ -243,7 +222,7 @@ fn process_insn_for_lui_state(
         // Don't clear lui state for array index calculations, but the register no
         // longer holds the known address
         if let Some(dst_num) = capstone_reg_to_gpr_num(*dst) {
-            known_addrs.clear(dst_num);
+            regs.known_addrs.clear(dst_num);
         }
         return;
     }
@@ -261,11 +240,11 @@ fn process_insn_for_lui_state(
         )
     {
         // Check both orderings: or $dst, $kseg1, $func OR or $dst, $func, $kseg1
-        let (kseg1_reg, func_reg) = if let Some(s) = lui_state.get(src0_num).as_option()
+        let (kseg1_reg, func_reg) = if let Some(s) = regs.lui.get(src0_num)
             && s.bits == HI_KSEG1
         {
             (Some(src0_num), Some(src1_num))
-        } else if let Some(s) = lui_state.get(src1_num).as_option()
+        } else if let Some(s) = regs.lui.get(src1_num)
             && s.bits == HI_KSEG1
         {
             (Some(src1_num), Some(src0_num))
@@ -274,20 +253,17 @@ fn process_insn_for_lui_state(
         };
 
         if let (Some(_kseg1), Some(func)) = (kseg1_reg, func_reg)
-            && let Some(known_info) = known_addrs.get(func).as_option()
+            && let Some(func_addr) = regs.known_addrs.get(func)
         {
             // Propagate the known address to the destination register
             // The KSEG1 OR doesn't change the underlying function identity
-            let func_addr = known_info.address;
-            let lui_offset = known_info.lui_offset;
-            known_addrs.set(dst_num, func_addr, lui_offset);
-            lui_state.clear(dst_num);
+            regs.known_addrs.set(dst_num, func_addr);
+            regs.lui.clear(dst_num);
             return;
         }
 
         // Not a KSEG1 pattern we recognize - clear destination state
-        lui_state.clear(dst_num);
-        known_addrs.clear(dst_num);
+        regs.clear(dst_num);
         return;
     }
 
@@ -300,11 +276,12 @@ fn process_insn_for_lui_state(
             // For most MIPS instructions, the first register operand is the destination
             // For simplicity, clear lui state for first register operand
             // This is conservative but safe
-            lui_state.clear(reg_num);
-            // Branches read their first operand, and resolve_jr_target() still
-            // needs the known address of a jr's register after this returns
-            if !is_branch(cs, insn) {
-                known_addrs.clear(reg_num);
+            if is_branch(cs, insn) {
+                // Branches read their first operand, and resolve_jr_target() still
+                // needs the known address of a jr's register after this returns
+                regs.lui.clear(reg_num);
+            } else {
+                regs.clear(reg_num);
             }
             break; // Only clear the first (destination) register
         }
@@ -316,8 +293,7 @@ fn process_delay_slot(
     cs: &Capstone,
     section: &Section,
     offset: usize,
-    lui_state: &mut RegisterLuiState,
-    known_addrs: &mut RegisterKnownAddrs,
+    regs: &mut RegisterTracker,
     results: &mut DiscoveryResults,
 ) {
     let delay_offset = offset + 4;
@@ -327,7 +303,7 @@ fn process_delay_slot(
     let delay_code = &section.data[delay_offset..];
     let delay_addr = section.offset_to_addr(delay_offset);
     with_single_insn(cs, delay_code, delay_addr.into(), |insn| {
-        process_insn_for_lui_state(cs, insn, delay_offset, lui_state, known_addrs, results);
+        process_insn_for_lui_state(cs, insn, delay_offset, regs, results);
     });
 }
 
@@ -339,8 +315,7 @@ fn process_visited_target(
     cs: &Capstone,
     section: &Section,
     offset: usize,
-    lui_state: &mut RegisterLuiState,
-    known_addrs: &mut RegisterKnownAddrs,
+    regs: &mut RegisterTracker,
     results: &mut DiscoveryResults,
 ) {
     if offset >= section.data.len() {
@@ -349,9 +324,9 @@ fn process_visited_target(
     let code = &section.data[offset..];
     let addr = section.offset_to_addr(offset);
     with_single_insn(cs, code, addr.into(), |insn| {
-        process_insn_for_lui_state(cs, insn, offset, lui_state, known_addrs, results);
+        process_insn_for_lui_state(cs, insn, offset, regs, results);
         if is_branch(cs, insn) {
-            process_delay_slot(cs, section, offset, lui_state, known_addrs, results);
+            process_delay_slot(cs, section, offset, regs, results);
         }
     });
 }
@@ -430,7 +405,7 @@ fn resolve_jr_target(
     cs: &Capstone,
     insn: &capstone::Insn,
     current_offset: usize,
-    known_addrs: &RegisterKnownAddrs,
+    known_addrs: &RegisterState<u32>,
     section: &Section,
     results: &mut DiscoveryResults,
 ) -> Option<u32> {
@@ -444,8 +419,7 @@ fn resolve_jr_target(
         return None;
     };
     let reg_num = capstone_reg_to_gpr_num(reg)?;
-    let known_info = known_addrs.get(reg_num).as_option()?;
-    let addr = known_info.address;
+    let addr = known_addrs.get(reg_num)?;
     // Record the indirect jump for DOT generation
     if let Some(offset) = section.addr_to_offset(addr) {
         results.indirect_jump_targets.insert(current_offset, offset);
@@ -476,16 +450,8 @@ fn process_branch_target(
         if !visited.contains(&target_offset) {
             queue.push_back((target_offset, lui_state.clone()));
         } else {
-            let mut path_lui_state = lui_state.clone();
-            let mut path_known_addrs = RegisterKnownAddrs::default();
-            process_visited_target(
-                cs,
-                section,
-                target_offset,
-                &mut path_lui_state,
-                &mut path_known_addrs,
-                results,
-            );
+            let mut path_regs = RegisterTracker::from_lui_state(lui_state.clone());
+            process_visited_target(cs, section, target_offset, &mut path_regs, results);
         }
     }
 }
@@ -509,21 +475,14 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
 
     init_code_discovery_queue(section, funcs, &mut queue);
 
-    while let Some((offset, mut lui_state)) = queue.pop_front() {
+    while let Some((offset, lui_state)) = queue.pop_front() {
         // Track known constructed addresses for this basic block
-        let mut known_addrs = RegisterKnownAddrs::default();
+        let mut regs = RegisterTracker::from_lui_state(lui_state);
 
         if visited.contains(&offset) {
             // Offset already visited, but we may have lui state that needs to be paired
             // with instructions at this offset.
-            process_visited_target(
-                cs,
-                section,
-                offset,
-                &mut lui_state,
-                &mut known_addrs,
-                &mut results,
-            );
+            process_visited_target(cs, section, offset, &mut regs, &mut results);
             continue;
         }
 
@@ -546,14 +505,7 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
             section.mark_code(current_offset);
 
             // Process instruction for lui state tracking
-            process_insn_for_lui_state(
-                cs,
-                insn,
-                current_offset,
-                &mut lui_state,
-                &mut known_addrs,
-                &mut results,
-            );
+            process_insn_for_lui_state(cs, insn, current_offset, &mut regs, &mut results);
 
             if is_branch(cs, insn) {
                 // Record this as a branch instruction for CFG construction
@@ -563,7 +515,7 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
                 // branch is taken. Save lui state so we can restore it for the fall-through path.
                 let branch_likely = is_branch_likely(insn);
                 let saved_lui_state = if branch_likely {
-                    Some(lui_state.clone())
+                    Some(regs.lui.clone())
                 } else {
                     None
                 };
@@ -574,14 +526,7 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
                 if delay_slot_offset < section.data.len() {
                     section.mark_code(delay_slot_offset);
                     visited.insert(delay_slot_offset);
-                    process_delay_slot(
-                        cs,
-                        section,
-                        current_offset,
-                        &mut lui_state,
-                        &mut known_addrs,
-                        &mut results,
-                    );
+                    process_delay_slot(cs, section, current_offset, &mut regs, &mut results);
                 }
 
                 // Resolve target address: immediate target or indirect via known register
@@ -590,7 +535,7 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
                         cs,
                         insn,
                         current_offset,
-                        &known_addrs,
+                        &regs.known_addrs,
                         section,
                         &mut results,
                     )
@@ -606,7 +551,7 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
                         section,
                         &visited,
                         &mut queue,
-                        &lui_state,
+                        &regs.lui,
                         &mut results,
                     );
                 }
@@ -614,7 +559,7 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
                 // For branch likely, restore lui state for fall-through path since
                 // the delay slot is not executed when the branch is not taken
                 if let Some(restored) = saved_lui_state {
-                    lui_state = restored;
+                    regs.lui = restored;
                 }
 
                 if is_unconditional_branch(insn) {

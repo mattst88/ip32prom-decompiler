@@ -136,128 +136,87 @@ impl ConstructedAddr {
     }
 }
 
-/// Trait for register state entries that can be tracked across 32 registers.
-pub trait RegStateEntry: Default + Clone + Copy {
-    /// Mark this entry as invalid/unset.
-    fn invalidate(&mut self);
+/// Tracks an optional value for each of the 32 MIPS registers.
+#[derive(Debug, Clone)]
+pub struct RegisterState<T> {
+    regs: [Option<T>; 32],
 }
 
-/// Generic register state tracker for all 32 MIPS registers.
-/// Provides common operations for get, clear, and copy_from.
-#[derive(Debug, Clone, Default)]
-pub struct RegisterState<T: RegStateEntry> {
-    regs: [T; 32],
+impl<T: Copy> Default for RegisterState<T> {
+    fn default() -> Self {
+        Self { regs: [None; 32] }
+    }
 }
 
-impl<T: RegStateEntry> RegisterState<T> {
-    /// Returns a reference to the state for the given register number.
-    /// Register numbers are clamped to 0-31.
-    pub fn get(&self, reg: usize) -> &T {
-        &self.regs[reg.min(31)]
+impl<T: Copy> RegisterState<T> {
+    /// Returns the state of the given register, if it is known.
+    pub fn get(&self, reg: usize) -> Option<T> {
+        self.regs[reg]
     }
 
-    /// Invalidates the state for the given register, marking it as unset.
+    /// Marks the state of the given register as unknown.
     pub fn clear(&mut self, reg: usize) {
-        if reg < 32 {
-            self.regs[reg].invalidate();
+        self.regs[reg] = None;
+    }
+
+    /// Sets the state of a register. Protects `$zero` from modification.
+    pub fn set(&mut self, reg: usize, value: T) {
+        if reg != 0 {
+            self.regs[reg] = Some(value);
         }
     }
 
-    /// Copies the state from one register to another.
-    /// Protects `$zero` (register 0) from modification.
-    pub fn copy_from(&mut self, src_reg: usize, dst_reg: usize) {
-        if dst_reg < 32 && dst_reg != 0 && src_reg < 32 {
+    /// Copies the state from one register to another, including unknown state.
+    /// Protects `$zero` from modification.
+    pub fn copy(&mut self, src_reg: usize, dst_reg: usize) {
+        if dst_reg != 0 {
             self.regs[dst_reg] = self.regs[src_reg];
         }
     }
-
-    /// Set a register's state directly. Protects $zero from modification.
-    pub fn set_entry(&mut self, reg: usize, entry: T) {
-        if reg < 32 && reg != 0 {
-            self.regs[reg] = entry;
-        }
-    }
 }
 
-/// Tracks lui state for a single register
-#[derive(Debug, Clone, Copy, Default)]
+/// A lui whose address construction is still pending in a register
+#[derive(Debug, Clone, Copy)]
 pub struct LuiState {
     /// Offset of the lui instruction that set this register
     pub lui_offset: usize,
     /// Upper 16 bits from the lui immediate
     pub bits: u32,
-    /// Whether this register has valid lui state
-    pub is_set: bool,
-}
-
-impl LuiState {
-    /// Returns `Some(self)` if this state is valid, `None` otherwise.
-    pub fn as_option(&self) -> Option<&Self> {
-        if self.is_set { Some(self) } else { None }
-    }
-}
-
-impl RegStateEntry for LuiState {
-    fn invalidate(&mut self) {
-        self.is_set = false;
-    }
 }
 
 /// Tracks lui state for all 32 MIPS registers
 pub type RegisterLuiState = RegisterState<LuiState>;
 
-impl RegisterLuiState {
-    pub fn set(&mut self, reg: usize, lui_offset: usize, bits: u32) {
-        self.set_entry(
-            reg,
-            LuiState {
-                lui_offset,
-                bits,
-                is_set: true,
-            },
-        );
+/// What is known about the contents of the registers while following a code path.
+#[derive(Debug, Clone, Default)]
+pub struct RegisterTracker {
+    /// Registers holding the upper half of an address
+    pub lui: RegisterLuiState,
+    /// Registers holding a fully constructed address.
+    /// This is used after ADDIU/ORI completes an address construction,
+    /// so subsequent load/stores with non-zero offsets can still be recognized.
+    pub known_addrs: RegisterState<u32>,
+}
+
+impl RegisterTracker {
+    /// Start tracking with inherited lui state and no known addresses.
+    pub fn from_lui_state(lui: RegisterLuiState) -> Self {
+        Self {
+            lui,
+            known_addrs: RegisterState::default(),
+        }
     }
-}
 
-/// Tracks known constructed addresses in a single register
-#[derive(Debug, Clone, Copy, Default)]
-pub struct KnownAddrState {
-    /// The full constructed address in this register
-    pub address: u32,
-    /// Offset of the lui instruction that started the construction
-    pub lui_offset: usize,
-    /// Whether this register has a valid known address
-    pub is_set: bool,
-}
-
-impl KnownAddrState {
-    /// Returns `Some(self)` if this state is valid, `None` otherwise.
-    pub fn as_option(&self) -> Option<&Self> {
-        if self.is_set { Some(self) } else { None }
+    /// Forget everything about a register that has been overwritten.
+    pub fn clear(&mut self, reg: usize) {
+        self.lui.clear(reg);
+        self.known_addrs.clear(reg);
     }
-}
 
-impl RegStateEntry for KnownAddrState {
-    fn invalidate(&mut self) {
-        self.is_set = false;
-    }
-}
-
-/// Tracks known constructed addresses for all 32 MIPS registers.
-/// This is used after ADDIU/ORI completes an address construction,
-/// so subsequent load/stores with non-zero offsets can still be recognized.
-pub type RegisterKnownAddrs = RegisterState<KnownAddrState>;
-
-impl RegisterKnownAddrs {
-    pub fn set(&mut self, reg: usize, address: u32, lui_offset: usize) {
-        self.set_entry(
-            reg,
-            KnownAddrState {
-                address,
-                lui_offset,
-                is_set: true,
-            },
-        );
+    /// Copy everything known about one register to another.
+    pub fn copy(&mut self, src_reg: usize, dst_reg: usize) {
+        self.lui.copy(src_reg, dst_reg);
+        self.known_addrs.copy(src_reg, dst_reg);
     }
 }
 
