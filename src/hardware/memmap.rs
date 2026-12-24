@@ -42,7 +42,7 @@ pub const FIRMWARE_VECTOR: u32 = KSEG1 | 0x1800;
 /// Private vector table (copied from firmware rwdata)
 pub const PRIVATE_VECTOR: u32 = KSEG1 | 0x1c00;
 
-/// Restart Block field offsets ("Advanced RISC Computing Specification" section 4.3.7)
+/// Firmware Vector field offsets ("Advanced RISC Computing Specification" section 4.3.7)
 pub const FV_OFFSET_LOAD: u32 = 0x00;
 pub const FV_OFFSET_INVOKE: u32 = 0x04;
 pub const FV_OFFSET_EXECUTE: u32 = 0x08;
@@ -69,7 +69,7 @@ pub const FV_OFFSET_GET_DIRECTORY_ENTRY: u32 = 0x58;
 pub const FV_OFFSET_OPEN: u32 = 0x5c;
 pub const FV_OFFSET_CLOSE: u32 = 0x60;
 pub const FV_OFFSET_READ: u32 = 0x64;
-pub const FV_OFFSET_GET_READ_STATUS: u32 = 0x64;
+pub const FV_OFFSET_GET_READ_STATUS: u32 = 0x68;
 pub const FV_OFFSET_WRITE: u32 = 0x6c;
 pub const FV_OFFSET_SEEK: u32 = 0x70;
 pub const FV_OFFSET_MOUNT: u32 = 0x74;
