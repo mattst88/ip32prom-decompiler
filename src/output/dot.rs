@@ -16,7 +16,8 @@ use std::path::Path;
 use super::util::create_output_file;
 use crate::annotations::Labels;
 use crate::cfg::{
-    EdgeType, build_basic_blocks, compute_function_membership, compute_reachable_functions,
+    BasicBlock, EdgeType, build_basic_blocks, compute_function_membership,
+    compute_reachable_functions,
 };
 use crate::section::Section;
 
@@ -33,6 +34,46 @@ fn get_label(addr: u32, labels: &Labels, section: &Section) -> String {
     } else {
         format!("{:#x}", addr)
     }
+}
+
+/// Write the node for a basic block, labeled with its name and address range.
+///
+/// Section entrypoints (reset vector, exception vectors) are yellow. Within a
+/// function, the entry block is green and returning blocks are coral. All other
+/// blocks are white.
+fn write_node(
+    writer: &mut impl Write,
+    indent: &str,
+    section: &Section,
+    labels: &Labels,
+    offset: usize,
+    block: &BasicBlock,
+    in_function: bool,
+) -> Result<()> {
+    let node_label = get_label(block.start_addr, labels, section);
+    let end_addr = section.offset_to_addr(block.end_offset.saturating_sub(4));
+    let block_label = if block.start_addr == end_addr {
+        node_label
+    } else {
+        format!("{}\n[{:#x}-{:#x}]", node_label, block.start_addr, end_addr)
+    };
+
+    let fill_color = if offset == 0 || section.exception_vectors.contains(&offset) {
+        "yellow"
+    } else if in_function && section.control_flow.function_starts.contains(&offset) {
+        "lightgreen"
+    } else if in_function && block.is_function_return {
+        "lightcoral"
+    } else {
+        "white"
+    };
+
+    writeln!(
+        writer,
+        "{}n_{:#x} [label=\"{}\", style=filled, fillcolor={}];",
+        indent, block.start_addr, block_label, fill_color
+    )?;
+    Ok(())
 }
 
 /// Generate DOT output for a section's control-flow graph.
@@ -118,35 +159,14 @@ pub fn generate_dot(
         // Output nodes for this function
         for &offset in block_offsets {
             if let Some(block) = blocks.get(&offset) {
-                let node_label = get_label(block.start_addr, labels, section);
-                let node_id = format!("n_{:#x}", block.start_addr);
-
-                // Build block label with address range
-                let end_addr = section.offset_to_addr(block.end_offset.saturating_sub(4));
-                let block_label = if block.start_addr == end_addr {
-                    node_label
-                } else {
-                    format!("{}\n[{:#x}-{:#x}]", node_label, block.start_addr, end_addr)
-                };
-
-                // Style basic blocks by type
-                // Section entrypoints (reset vector, exception vectors) are yellow
-                // Function entries are green, returns are coral, others are white
-                let is_entrypoint = offset == 0 || section.exception_vectors.contains(&offset);
-                let style = if is_entrypoint {
-                    ", style=filled, fillcolor=yellow"
-                } else if section.control_flow.function_starts.contains(&offset) {
-                    ", style=filled, fillcolor=lightgreen"
-                } else if block.is_function_return {
-                    ", style=filled, fillcolor=lightcoral"
-                } else {
-                    ", style=filled, fillcolor=white"
-                };
-
-                writeln!(
-                    writer,
-                    "        {} [label=\"{}\"{}];",
-                    node_id, block_label, style
+                write_node(
+                    &mut writer,
+                    "        ",
+                    section,
+                    labels,
+                    offset,
+                    block,
+                    true,
                 )?;
             }
         }
@@ -160,28 +180,7 @@ pub fn generate_dot(
         writeln!(writer, "    // Orphan blocks (not in any function)")?;
         for &offset in &orphan_blocks {
             if let Some(block) = blocks.get(&offset) {
-                let node_label = get_label(block.start_addr, labels, section);
-                let node_id = format!("n_{:#x}", block.start_addr);
-
-                let end_addr = section.offset_to_addr(block.end_offset.saturating_sub(4));
-                let block_label = if block.start_addr == end_addr {
-                    node_label
-                } else {
-                    format!("{}\n[{:#x}-{:#x}]", node_label, block.start_addr, end_addr)
-                };
-
-                let is_entrypoint = offset == 0 || section.exception_vectors.contains(&offset);
-                let style = if is_entrypoint {
-                    ", style=filled, fillcolor=yellow"
-                } else {
-                    ", style=filled, fillcolor=white"
-                };
-
-                writeln!(
-                    writer,
-                    "    {} [label=\"{}\"{}];",
-                    node_id, block_label, style
-                )?;
+                write_node(&mut writer, "    ", section, labels, offset, block, false)?;
             }
         }
         writeln!(writer)?;
