@@ -13,9 +13,10 @@ use crate::annotations::BssNames;
 use super::util::{OutputFile, create_output_file};
 
 use crate::hardware::constants::{
-    ARCS_MAGIC, CTYPE_TOLOWER, ELF_MAGIC, EPOC_1970, GDA_MAGIC, HEXDIGIT_INVALID, RTSB_MAGIC,
-    SECONDS_IN_1_DAY, SECONDS_IN_365_DAYS, SECONDS_IN_366_DAYS, SGI_LABEL_MAGIC, SHDR_MAGIC,
-    SystemConstants, UART_BASE_CLOCK, WARM_START_COOKIE,
+    ARCS_MAGIC, CTYPE_TOLOWER, ELF_MAGIC, EPOC_1970, GDA_MAGIC, HEXDIGIT_INVALID,
+    MALLOC_MAGIC_ALLOCATED, MALLOC_MAGIC_FIRST, MALLOC_MAGIC_LAST, RAND_INCREMENT, RAND_MULTIPLIER,
+    RTSB_MAGIC, SECONDS_IN_1_DAY, SECONDS_IN_365_DAYS, SECONDS_IN_366_DAYS, SGI_LABEL_MAGIC,
+    SHDR_MAGIC, SystemConstants, UART_BASE_CLOCK, WARM_START_COOKIE,
 };
 use crate::hardware::memmap::{
     ARCS_SPB, ARCS_SPB_CACHED, ARCS_SPB_OFFSET_ADAPTER_COUNT, ARCS_SPB_OFFSET_DEBUG_BLOCK,
@@ -317,6 +318,17 @@ fn emit_magic_constants(file: &mut OutputFile) -> Result<()> {
     writeln!(file)?;
 
     emit_define_hex!(file, WARM_START_COOKIE)?;
+    writeln!(file)?;
+
+    writeln!(file, "/* malloc Block Markers */")?;
+    emit_define_hex!(file, MALLOC_MAGIC_ALLOCATED)?;
+    emit_define_hex!(file, MALLOC_MAGIC_FIRST, "Dummy block at the head of the list")?;
+    emit_define_hex!(file, MALLOC_MAGIC_LAST, "Dummy block at the tail of the list")?;
+    writeln!(file)?;
+
+    writeln!(file, "/* Random Number Generator */")?;
+    emit_define!(file, RAND_MULTIPLIER)?;
+    emit_define!(file, RAND_INCREMENT)?;
     writeln!(file)?;
 
     writeln!(file, "/* Sentinel Values */")?;

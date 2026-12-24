@@ -19,6 +19,15 @@ pub const SGI_LABEL_MAGIC: u32 = 0x0be5_a941; // SGI disk partition label
 pub const SHDR_MAGIC: u32 = 0x5348_4452; // "SHDR"
 pub const WARM_START_COOKIE: u32 = 0x7d83;
 
+/// Markers in malloc block headers. Free blocks have 0 here.
+pub const MALLOC_MAGIC_ALLOCATED: u32 = 0x00be_efed;
+pub const MALLOC_MAGIC_FIRST: u32 = 0x00aa_bbcc; // dummy block at the head of the list
+pub const MALLOC_MAGIC_LAST: u32 = 0x00dd_eeff; // dummy block at the tail of the list
+
+/// Linear congruential generator, as in the ANSI C example rand()
+pub const RAND_MULTIPLIER: u32 = 1103515245;
+pub const RAND_INCREMENT: u32 = 12345;
+
 /// Sentinel values
 pub const HEXDIGIT_INVALID: u32 = 999999; // 0x000f423f - returned by hexdigit() for invalid input
 
@@ -78,6 +87,12 @@ impl SystemConstants {
             M!(RTSB_MAGIC),
             M!(SGI_LABEL_MAGIC),
             M!(SHDR_MAGIC),
+            M!(MALLOC_MAGIC_ALLOCATED),
+            M!(MALLOC_MAGIC_FIRST),
+            M!(MALLOC_MAGIC_LAST),
+            // Random number generator
+            M!(RAND_MULTIPLIER),
+            M!(RAND_INCREMENT),
             // Sentinel values
             M!(HEXDIGIT_INVALID),
             // ctype table offsets
