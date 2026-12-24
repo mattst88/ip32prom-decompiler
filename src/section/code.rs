@@ -512,13 +512,9 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
                 section.mark_branch_instruction(current_offset);
 
                 // For "branch likely" instructions, the delay slot is only executed if the
-                // branch is taken. Save lui state so we can restore it for the fall-through path.
+                // branch is taken. Save the register state to restore for the fall-through path.
                 let branch_likely = is_branch_likely(insn);
-                let saved_lui_state = if branch_likely {
-                    Some(regs.lui.clone())
-                } else {
-                    None
-                };
+                let saved_regs = branch_likely.then(|| regs.clone());
 
                 // Process delay slot first - it always executes before the branch is completed,
                 // so the lui_state at the branch target should include the delay slot's effect
@@ -556,10 +552,10 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
                     );
                 }
 
-                // For branch likely, restore lui state for fall-through path since
-                // the delay slot is not executed when the branch is not taken
-                if let Some(restored) = saved_lui_state {
-                    regs.lui = restored;
+                // For branch likely, restore the register state for the fall-through path
+                // since the delay slot is not executed when the branch is not taken
+                if let Some(saved) = saved_regs {
+                    regs = saved;
                 }
 
                 if is_unconditional_branch(insn) {
@@ -595,6 +591,7 @@ mod tests {
     const ADDU_T0_T1_T2: u32 = 0x012a4021; // addu $t0, $t1, $t2
     const ADDU_T0_T0_T2: u32 = 0x010a4021; // addu $t0, $t0, $t2
     const LW_V0_4_T0: u32 = 0x8d020004; // lw $v0, 4($t0)
+    const BEQZL_V0_2: u32 = 0x50400002; // beqzl $v0, 2 instructions after the delay slot
     const JR_RA: u32 = 0x03e00008;
     const NOP: u32 = 0;
 
@@ -659,5 +656,19 @@ mod tests {
             LW_V0_4_T0, JR_RA, NOP,
         ];
         assert_eq!(known_accesses(&code), []);
+    }
+
+    #[test]
+    fn test_branch_likely_delay_slot_does_not_affect_fall_through() {
+        let code = [
+            LUI_T0,
+            ADDIU_T0,
+            BEQZL_V0_2,
+            ADDU_T0_T1_T2,
+            LW_V0_4_T0,
+            JR_RA,
+            NOP,
+        ];
+        assert_eq!(known_accesses(&code), [(4, (0x8105_1000, 4))]);
     }
 }
