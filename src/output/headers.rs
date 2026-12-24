@@ -769,9 +769,64 @@ fn emit_crime_definitions(file: &mut OutputFile, sys_consts: &SystemConstants) -
 }
 
 /// Emit GBE (graphics back end) register definitions
+#[rustfmt::skip]
 fn emit_gbe_definitions(file: &mut OutputFile, sys_consts: &SystemConstants) -> Result<()> {
     writeln!(file, "/* GBE Registers */")?;
     emit_device_registers(file, sys_consts, BASE_GBE, 5, false)?;
+    writeln!(file)?;
+
+    // GBE ASIC spec for REV1.1, section 3.2
+    // IO pin n has a data bit and an active low output enable
+    writeln!(file, "/* GBE CTRLSTAT Bits */")?;
+    emit_define!(file, "GBE_CTRLSTAT_CHIPID_MASK", "0xf")?;
+    emit_define!(file, "GBE_CTRLSTAT_IO_DATA(n)", "(1 << (6 + 2 * (n)))")?;
+    emit_define!(file, "GBE_CTRLSTAT_IO_OE_N(n)", "(1 << (7 + 2 * (n)))")?;
+    emit_define!(file, "GBE_CTRLSTAT_IO_3_6_OE_N", "(GBE_CTRLSTAT_IO_OE_N(3) | GBE_CTRLSTAT_IO_OE_N(4) | GBE_CTRLSTAT_IO_OE_N(5) | GBE_CTRLSTAT_IO_OE_N(6))")?;
+    emit_define!(file, "GBE_CTRLSTAT_PCLKSEL_PLL", "(3 << 28)")?;
+    writeln!(file)?;
+
+    // RUN is not in the spec; the name is from Linux
+    writeln!(file, "/* GBE DOTCLOCK Bits */")?;
+    emit_define!(file, "GBE_DOTCLOCK_M_MASK", "0xff")?;
+    emit_define!(file, "GBE_DOTCLOCK_N_MASK", "0x3f")?;
+    emit_define!(file, "GBE_DOTCLOCK_N_SHIFT", "8")?;
+    emit_define!(file, "GBE_DOTCLOCK_P_MASK", "0x3")?;
+    emit_define!(file, "GBE_DOTCLOCK_P_SHIFT", "14")?;
+    emit_define!(file, "GBE_DOTCLOCK_MNP_MASK", "0xffff")?;
+    emit_define!(file, "GBE_DOTCLOCK_RUN", "(1 << 20)")?;
+    writeln!(file)?;
+
+    writeln!(file, "/* GBE I2C and I2CFP Bits */")?;
+    emit_define!(file, "GBE_I2C_SDA", "(1 << 0)")?;
+    emit_define!(file, "GBE_I2C_SDC", "(1 << 1)")?;
+    writeln!(file)?;
+
+    // Most hold two 12-bit fields: on or y in the upper one, off or x in the lower
+    writeln!(file, "/* GBE VT and FP Bits */")?;
+    emit_define!(file, "GBE_VT_XY_FREEZE", "0x80000000")?;
+    emit_define!(file, "GBE_VT_FIELD_MASK", "0xfff")?;
+    emit_define!(file, "GBE_VT_UPPER_SHIFT", "12")?;
+    emit_define!(file, "GBE_VT_FLAGS_VDRV_LOW", "(1 << 1)")?;
+    emit_define!(file, "GBE_VT_FLAGS_MASK", "0x7f")?;
+    writeln!(file)?;
+
+    writeln!(file, "/* GBE OVR, FRM, and DID Bits */")?;
+    emit_define!(file, "GBE_OVR_WIDTH_TILE_FIFO_RESET", "(1 << 13)")?;
+    emit_define!(file, "GBE_OVR_DMA_ENABLE", "(1 << 0)")?;
+    emit_define!(file, "GBE_FRM_SIZE_TILE_FIFO_RESET", "(1 << 15)")?;
+    emit_define!(file, "GBE_FRM_DMA_ENABLE", "(1 << 0)")?;
+    emit_define!(file, "GBE_DID_DMA_ENABLE", "(1 << 16)")?;
+    writeln!(file)?;
+
+    // CM_FIFO counts the free entries
+    writeln!(file, "/* GBE MODE_REGS, color map, and cursor Bits */")?;
+    emit_define!(file, "GBE_WID_BUF_BOTH", "(3 << 0)")?;
+    emit_define!(file, "GBE_RGB_RED_SHIFT", "24")?;
+    emit_define!(file, "GBE_RGB_GREEN_SHIFT", "16")?;
+    emit_define!(file, "GBE_RGB_BLUE_SHIFT", "8")?;
+    emit_define!(file, "GBE_CM_FIFO_MASK", "0x3f")?;
+    emit_define!(file, "GBE_CRS_POS_Y_SHIFT", "16")?;
+    emit_define!(file, "GBE_CRS_CTL_ENABLE", "(1 << 0)")?;
     writeln!(file)?;
 
     Ok(())
