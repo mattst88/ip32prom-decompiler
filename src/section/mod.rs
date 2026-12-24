@@ -214,13 +214,6 @@ impl Section {
         offset < self.data.len() && !(SUBSECTION_HEADER_SIZE..SHDR_SIZE).contains(&offset)
     }
 
-    /// Check if an offset falls within any subsection header.
-    pub fn in_subsection_header(&self, offset: usize) -> bool {
-        self.subsections
-            .iter()
-            .any(|s| offset >= s.header_offset && offset < s.header_offset + SUBSECTION_HEADER_SIZE)
-    }
-
     /// Mark an offset as a branch target, requiring a label in output.
     /// Offsets in the SHDR header area are silently ignored.
     pub fn mark_branch_target(&mut self, offset: usize) {
@@ -336,25 +329,11 @@ impl Section {
             })
     }
 
-    /// Check if an offset falls within a virtual (relocated) subsection
-    pub fn is_in_virtual_subsection(&self, offset: usize) -> bool {
-        self.virtual_subsections
-            .iter()
-            .any(|s| s.contains_offset(offset))
-    }
-
     /// Check if an address falls within a virtual (relocated) subsection
     pub fn is_addr_in_virtual_subsection(&self, addr: u32) -> bool {
         self.virtual_subsections
             .iter()
             .any(|s| s.contains_addr(addr))
-    }
-
-    /// Get the virtual subsection containing the given offset, if any
-    pub fn get_virtual_subsection(&self, offset: usize) -> Option<&Subsection> {
-        self.virtual_subsections
-            .iter()
-            .find(|s| s.contains_offset(offset))
     }
 
     /// Get the load address of the first subsection (used for sentinel macros).

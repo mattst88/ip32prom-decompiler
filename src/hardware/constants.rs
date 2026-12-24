@@ -331,13 +331,6 @@ impl SystemConstants {
         self.devices.keys().copied()
     }
 
-    /// Iterate over all constants as (value, name) pairs, sorted by value
-    pub fn constants_sorted(&self) -> Vec<(u32, &'static str)> {
-        let mut items: Vec<_> = self.constants.iter().map(|(&v, &n)| (v, n)).collect();
-        items.sort_by_key(|(v, _)| *v);
-        items
-    }
-
     /// Iterate over registers for a given base address as (offset, name) pairs, sorted by offset
     pub fn registers_for_base(&self, base: u32) -> Vec<(i32, &'static str)> {
         if let Some(regs) = self.devices.get(&base) {

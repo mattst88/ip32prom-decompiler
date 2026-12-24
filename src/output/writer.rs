@@ -33,19 +33,6 @@ impl<W: Write> AssemblyWriter<W> {
         Ok(())
     }
 
-    /// Get a mutable reference to the underlying writer.
-    ///
-    /// Use this for cases where the `AssemblyWriter` API doesn't provide
-    /// the needed functionality.
-    pub fn inner_mut(&mut self) -> &mut W {
-        &mut self.writer
-    }
-
-    /// Consume the writer and return the underlying `Write` implementation.
-    pub fn into_inner(self) -> W {
-        self.writer
-    }
-
     // -------------------------------------------------------------------------
     // Labels
     // -------------------------------------------------------------------------
@@ -305,19 +292,6 @@ impl<W: Write> AssemblyWriter<W> {
     /// that doesn't fit the standard patterns.
     pub fn raw(&mut self, text: &str) -> Result<()> {
         writeln!(self.writer, "{}", text)?;
-        Ok(())
-    }
-
-    /// Emit a macro invocation with arguments.
-    ///
-    /// Output format: `\tmacro_name arg1, arg2, ...`
-    pub fn macro_call(&mut self, name: &str, args: &[impl Display]) -> Result<()> {
-        if args.is_empty() {
-            writeln!(self.writer, "\t{}", name)?;
-        } else {
-            let args_str: Vec<String> = args.iter().map(|a| a.to_string()).collect();
-            writeln!(self.writer, "\t{} {}", name, args_str.join(", "))?;
-        }
         Ok(())
     }
 }

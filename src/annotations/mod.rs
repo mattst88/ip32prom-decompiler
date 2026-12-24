@@ -321,41 +321,6 @@ pub struct Relocation {
     pub elf_section: String,
 }
 
-impl Relocation {
-    /// Check if a ROM address falls within this relocation's range
-    pub fn contains_rom_addr(&self, addr: u32) -> bool {
-        addr >= self.rom_start && addr < self.rom_end
-    }
-
-    /// Convert a ROM address to the corresponding VMA
-    pub fn rom_to_vma(&self, rom_addr: u32) -> Option<u32> {
-        if self.contains_rom_addr(rom_addr) {
-            Some(self.vma + (rom_addr - self.rom_start))
-        } else {
-            None
-        }
-    }
-
-    /// Convert a VMA to the corresponding ROM address
-    pub fn vma_to_rom(&self, vma_addr: u32) -> Option<u32> {
-        if vma_addr >= self.vma && vma_addr < self.vma_end() {
-            Some(self.rom_start + (vma_addr - self.vma))
-        } else {
-            None
-        }
-    }
-
-    /// Get the length of this relocated region
-    pub fn length(&self) -> u32 {
-        self.rom_end - self.rom_start
-    }
-
-    /// Get the end of the VMA range (exclusive)
-    pub fn vma_end(&self) -> u32 {
-        self.vma + self.length()
-    }
-}
-
 /// Relocations for code that executes at different addresses than where it's stored
 #[derive(Debug, Default)]
 pub struct Relocations(Vec<Relocation>);
@@ -395,20 +360,6 @@ impl Relocations {
             .iter()
             .filter(|r| r.section == section_name)
             .collect()
-    }
-
-    /// Find a relocation that contains the given ROM address for a section
-    pub fn find_by_rom_addr(&self, section_name: &str, rom_addr: u32) -> Option<&Relocation> {
-        self.0
-            .iter()
-            .find(|r| r.section == section_name && r.contains_rom_addr(rom_addr))
-    }
-
-    /// Find a relocation that contains the given VMA for a section
-    pub fn find_by_vma(&self, section_name: &str, vma: u32) -> Option<&Relocation> {
-        self.0
-            .iter()
-            .find(|r| r.section == section_name && vma >= r.vma && vma < r.vma_end())
     }
 }
 

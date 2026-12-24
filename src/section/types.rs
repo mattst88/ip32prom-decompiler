@@ -127,27 +127,6 @@ impl ConstructedAddr {
         }
     }
 
-    /// Create a ConstructedAddr from a full 32-bit address.
-    /// Decomposes the address into hi/lo bits based on the signedness.
-    pub fn new_from_full_addr(full_addr: u32, signedness: Signedness) -> Self {
-        let hi_bits = (full_addr >> 16) & 0xffff;
-        let lo_bits = (full_addr & 0xffff) as i16 as i32;
-        // For signed addresses, if lo_bits is negative, we need to adjust hi_bits
-        // so that (hi_bits << 16) + lo_bits = full_addr
-        let adjusted_hi = if signedness == Signedness::Signed && lo_bits < 0 {
-            hi_bits + 1
-        } else {
-            hi_bits
-        };
-        Self {
-            hi_bits: adjusted_hi,
-            lo_bits,
-            signedness,
-            is_memory_access: true,
-            access_size: 4,
-        }
-    }
-
     /// Compute the full 32-bit address
     pub fn address(&self) -> u32 {
         match self.signedness {
@@ -356,11 +335,6 @@ impl Subsection {
             // Other subsections: addr = load_addr + (offset - code_offset)
             Some(self.load_addr + (offset - self.code_offset) as u32)
         }
-    }
-
-    /// Check if an offset falls within this subsection's code region
-    pub fn contains_offset(&self, offset: usize) -> bool {
-        offset >= self.code_offset && offset < self.code_offset + self.length
     }
 }
 

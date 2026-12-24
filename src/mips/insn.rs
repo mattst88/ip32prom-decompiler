@@ -238,11 +238,6 @@ pub fn load_store_access_size(insn: &capstone::Insn) -> u8 {
     }
 }
 
-/// Check if instruction is a load (writes to register)
-pub fn is_load(insn: &capstone::Insn) -> bool {
-    insn_in(insn, LOAD_INSNS)
-}
-
 /// Check if instruction is a move (or $rd, $rs, $zero with 2 operands displayed)
 pub fn is_move_insn(insn: &capstone::Insn) -> bool {
     insn_is(insn, MipsInsn::MIPS_INS_MOVE)
