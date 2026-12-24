@@ -86,6 +86,11 @@ impl SystemConstants {
             M!(KSEG0),
             M!(KSEG1),
             M!(KSEG2),
+            M!(PHYS_ADDR_MASK),
+            // Exception vectors
+            M!(RAM_VECTOR_XTLB_REFILL),
+            M!(RAM_VECTOR_CACHE_ERROR),
+            M!(RAM_VECTOR_GENERAL),
             // System ROM
             M!(ROM_SIZE),
             M!(ROM_START),
@@ -105,6 +110,9 @@ impl SystemConstants {
             SPB!(ARCS_SPB, ARCS_SPB_OFFSET_PRIVATE_VECTOR_LENGTH),
             SPB!(ARCS_SPB, ARCS_SPB_OFFSET_PRIVATE_VECTOR),
             SPB!(ARCS_SPB, ARCS_SPB_OFFSET_ADAPTER_COUNT),
+            SPB!(ARCS_SPB_CACHED, ARCS_SPB_OFFSET_DEBUG_BLOCK),
+            SPB!(ARCS_SPB_CACHED, ARCS_SPB_OFFSET_GE_VECTOR),
+            SPB!(ARCS_SPB_CACHED, ARCS_SPB_OFFSET_UTLB_MISS_VECTOR),
             M!(FIRMWARE_VECTOR),
             M!(PRIVATE_VECTOR),
             // Device base addresses

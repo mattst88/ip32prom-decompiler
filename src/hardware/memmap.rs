@@ -7,6 +7,9 @@ pub const GDA_ADDR: u32 = KSEG0 | 0x400;
 /// ARCS System Parameter Block (SPB) - Low memory structure used by firmware
 pub const ARCS_SPB: u32 = KSEG1 | 0x1000;
 
+/// Cached view of the SPB, used by the exception handlers
+pub const ARCS_SPB_CACHED: u32 = KSEG0 | 0x1000;
+
 /// SPB field offsets from ARCS_SPB base ("Advanced RISC Computing Specification" section 4.2.2)
 pub const ARCS_SPB_OFFSET_SIGNATURE: u32 = 0x00;
 pub const ARCS_SPB_OFFSET_LENGTH: u32 = 0x04;
@@ -85,6 +88,14 @@ pub const FV_OFFSET_GET_DISPLAY_STATUS: u32 = 0x90;
 pub const KSEG0: u32 = 0x8000_0000;
 pub const KSEG1: u32 = 0xa000_0000;
 pub const KSEG2: u32 = 0xc000_0000;
+
+/// Mask to convert a KSEG0/KSEG1 address to a physical address
+pub const PHYS_ADDR_MASK: u32 = 0x1fff_ffff;
+
+/// Exception vectors in RAM, used when Status.BEV=0
+pub const RAM_VECTOR_XTLB_REFILL: u32 = KSEG0 | 0x080;
+pub const RAM_VECTOR_CACHE_ERROR: u32 = KSEG0 | 0x100;
+pub const RAM_VECTOR_GENERAL: u32 = KSEG0 | 0x180;
 
 /// Physical base addresses
 pub const PHYS_BASE_CRIME: u32 = 0x1400_0000;

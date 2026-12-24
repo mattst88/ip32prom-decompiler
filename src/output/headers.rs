@@ -18,7 +18,7 @@ use crate::hardware::constants::{
     SystemConstants, UART_BASE_CLOCK, WARM_START_COOKIE,
 };
 use crate::hardware::memmap::{
-    ARCS_SPB, ARCS_SPB_OFFSET_ADAPTER_COUNT, ARCS_SPB_OFFSET_DEBUG_BLOCK,
+    ARCS_SPB, ARCS_SPB_CACHED, ARCS_SPB_OFFSET_ADAPTER_COUNT, ARCS_SPB_OFFSET_DEBUG_BLOCK,
     ARCS_SPB_OFFSET_FIRMWARE_VECTOR, ARCS_SPB_OFFSET_FIRMWARE_VECTOR_LENGTH,
     ARCS_SPB_OFFSET_GE_VECTOR, ARCS_SPB_OFFSET_LENGTH, ARCS_SPB_OFFSET_PRIVATE_VECTOR,
     ARCS_SPB_OFFSET_PRIVATE_VECTOR_LENGTH, ARCS_SPB_OFFSET_RESTART_BLOCK, ARCS_SPB_OFFSET_REVISION,
@@ -37,11 +37,13 @@ use crate::hardware::memmap::{
     FV_OFFSET_SET_FILE_INFORMATION, FV_OFFSET_TEST_UNICODE_CHARACTER, FV_OFFSET_WRITE, KSEG0,
     KSEG1, KSEG2, MACE_ETHERNET, MACE_ISA_EXTERNAL, MACE_PCI, MACE_PERIPHERAL,
     MACE_PERIPHERAL_AUDIO, MACE_PERIPHERAL_I2C, MACE_PERIPHERAL_ISA, MACE_PERIPHERAL_KBD_MS,
-    MACE_PERIPHERAL_UST, PHYS_BASE_CRIME, PHYS_BASE_MACE, PHYS_BASE_RENDER, PHYS_SYSTEM_ROM,
-    PRIVATE_VECTOR, ROM_ALIGN, ROM_SIZE, RTSB_OFFSET_BOOT_MASTER_ID, RTSB_OFFSET_BOOT_STATUS,
-    RTSB_OFFSET_CHECKSUM, RTSB_OFFSET_LENGTH, RTSB_OFFSET_NEXT_RSTB, RTSB_OFFSET_PROCESSOR_ID,
-    RTSB_OFFSET_RESTART_ADDRESS, RTSB_OFFSET_REVISION, RTSB_OFFSET_SAVE_AREA_LENGTH,
-    RTSB_OFFSET_SAVED_STATE_AREA, RTSB_OFFSET_SIGNATURE, RTSB_OFFSET_VERSION,
+    MACE_PERIPHERAL_UST, PHYS_ADDR_MASK, PHYS_BASE_CRIME, PHYS_BASE_MACE, PHYS_BASE_RENDER,
+    PHYS_SYSTEM_ROM, PRIVATE_VECTOR, RAM_VECTOR_CACHE_ERROR, RAM_VECTOR_GENERAL,
+    RAM_VECTOR_XTLB_REFILL, ROM_ALIGN, ROM_SIZE, RTSB_OFFSET_BOOT_MASTER_ID,
+    RTSB_OFFSET_BOOT_STATUS, RTSB_OFFSET_CHECKSUM, RTSB_OFFSET_LENGTH, RTSB_OFFSET_NEXT_RSTB,
+    RTSB_OFFSET_PROCESSOR_ID, RTSB_OFFSET_RESTART_ADDRESS, RTSB_OFFSET_REVISION,
+    RTSB_OFFSET_SAVE_AREA_LENGTH, RTSB_OFFSET_SAVED_STATE_AREA, RTSB_OFFSET_SIGNATURE,
+    RTSB_OFFSET_VERSION,
 };
 use crate::mips::format::{BRK_DIVZERO, BRK_OVERFLOW, CACHE_OP_NAMES, CACHE_TYPE_NAMES};
 use crate::mips::regs::{CP0_REG_NAMES, GPR_NAMES};
@@ -182,6 +184,12 @@ fn emit_memory_segments(file: &mut OutputFile) -> Result<()> {
     emit_define_hex!(file, KSEG0)?;
     emit_define_hex!(file, KSEG1)?;
     emit_define_hex!(file, KSEG2)?;
+    emit_define_hex!(file, PHYS_ADDR_MASK, "KSEG0/KSEG1 address to physical address")?;
+    writeln!(file)?;
+    writeln!(file, "/* Exception Vectors in RAM (Status.BEV=0) */")?;
+    emit_define_hex!(file, RAM_VECTOR_XTLB_REFILL)?;
+    emit_define_hex!(file, RAM_VECTOR_CACHE_ERROR)?;
+    emit_define_hex!(file, RAM_VECTOR_GENERAL)?;
     writeln!(file)?;
     writeln!(file, "/* Break codes emitted by the compiler for integer division */")?;
     emit_define!(file, BRK_OVERFLOW)?;
@@ -198,6 +206,7 @@ fn emit_memory_segments(file: &mut OutputFile) -> Result<()> {
 fn emit_low_memory_areas(file: &mut OutputFile) -> Result<()> {
     writeln!(file, "/* Low Memory Areas */")?;
     emit_define_hex!(file, ARCS_SPB, "ARCS System Parameter Block")?;
+    emit_define_hex!(file, ARCS_SPB_CACHED, "Cached view of the SPB")?;
     writeln!(file)?;
     writeln!(file, "/* ARCS SPB Field Offsets */")?;
     emit_define_hex!(file, ARCS_SPB_OFFSET_SIGNATURE, "SPB Signature")?;
