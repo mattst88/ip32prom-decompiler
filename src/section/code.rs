@@ -94,10 +94,14 @@ fn handle_addr_construction(
                     lui_state.clear(dst_num);
                     // Track known address for potential future load/stores with displacement
                     known_addrs.set(dst_num, addr.address(), lui_offset);
+                } else if dst_num != src_num {
+                    lui_state.clear(dst_num);
+                    known_addrs.clear(dst_num);
                 }
             } else {
                 // No valid lui state, clear any existing state for destination
                 lui_state.clear(dst_num);
+                known_addrs.clear(dst_num);
             }
             return true;
         }
@@ -236,7 +240,12 @@ fn process_insn_for_lui_state(
         && let (MipsOperand::Reg(dst), MipsOperand::Reg(src0)) = (&operands[0], &operands[1])
         && dst == src0
     {
-        return; // Don't clear lui state for array index calculations
+        // Don't clear lui state for array index calculations, but the register no
+        // longer holds the known address
+        if let Some(dst_num) = capstone_reg_to_gpr_num(*dst) {
+            known_addrs.clear(dst_num);
+        }
+        return;
     }
 
     // OR: Check for KSEG1 conversion pattern (or $dst, $kseg1_reg, $func_reg)
@@ -282,7 +291,7 @@ fn process_insn_for_lui_state(
         return;
     }
 
-    // For all other instructions, clear lui state for any written registers
+    // For all other instructions, clear the state of the written register
     for op in &operands {
         if let MipsOperand::Reg(reg) = op
             && let Some(reg_num) = capstone_reg_to_gpr_num(*reg)
@@ -292,6 +301,11 @@ fn process_insn_for_lui_state(
             // For simplicity, clear lui state for first register operand
             // This is conservative but safe
             lui_state.clear(reg_num);
+            // Branches read their first operand, and resolve_jr_target() still
+            // needs the known address of a jr's register after this returns
+            if !is_branch(cs, insn) {
+                known_addrs.clear(reg_num);
+            }
             break; // Only clear the first (destination) register
         }
     }
@@ -623,4 +637,82 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
 
     // Store results in section
     section.discovery = results;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mips::create_capstone;
+    use crate::shdr::{SECTION_TYPE_CODE, Shdr};
+
+    const LUI_T0: u32 = 0x3c088105; // lui $t0, 0x8105
+    const ADDIU_T0: u32 = 0x25081000; // addiu $t0, $t0, 0x1000
+    const ADDU_T0_T1_T2: u32 = 0x012a4021; // addu $t0, $t1, $t2
+    const ADDU_T0_T0_T2: u32 = 0x010a4021; // addu $t0, $t0, $t2
+    const LW_V0_4_T0: u32 = 0x8d020004; // lw $v0, 4($t0)
+    const JR_RA: u32 = 0x03e00008;
+    const NOP: u32 = 0;
+
+    /// Discover `code` and return the known accesses, keyed by instruction index.
+    fn known_accesses(code: &[u32]) -> Vec<(usize, (u32, i64))> {
+        let mut data = vec![0; SHDR_SIZE];
+        data.extend(code.iter().flat_map(|insn| insn.to_be_bytes()));
+        data.extend([0; 4]); // checksum
+        let shdr = Shdr {
+            magic: 0,
+            section_len: data.len() as u32,
+            name_len: 0,
+            version_len: 0,
+            section_type: SECTION_TYPE_CODE,
+            name: String::new(),
+            version: String::new(),
+            checksum: 0,
+            offset: 0,
+        };
+        let mut section = Section::new(shdr, data, 0xbfc0_0000);
+        discover_code(
+            &create_capstone().unwrap(),
+            &mut section,
+            &Functions::default(),
+        );
+
+        let mut accesses: Vec<_> = section
+            .discovery
+            .known_addr_accesses
+            .iter()
+            .map(|(&offset, &access)| ((offset - SHDR_SIZE) / 4, access))
+            .collect();
+        accesses.sort_unstable();
+        accesses
+    }
+
+    #[test]
+    fn test_overwritten_register_has_no_known_address() {
+        let code = [
+            LUI_T0,
+            ADDIU_T0,
+            LW_V0_4_T0,
+            ADDU_T0_T1_T2,
+            LW_V0_4_T0,
+            JR_RA,
+            NOP,
+        ];
+        assert_eq!(known_accesses(&code), [(2, (0x8105_1000, 4))]);
+    }
+
+    #[test]
+    fn test_indexed_register_has_no_known_address() {
+        let code = [LUI_T0, ADDIU_T0, ADDU_T0_T0_T2, LW_V0_4_T0, JR_RA, NOP];
+        assert_eq!(known_accesses(&code), []);
+    }
+
+    #[test]
+    fn test_register_overwritten_by_other_address() {
+        let code = [
+            LUI_T0, ADDIU_T0, 0x3c098106, // lui $t1, 0x8106
+            0x25280000, // addiu $t0, $t1, 0
+            LW_V0_4_T0, JR_RA, NOP,
+        ];
+        assert_eq!(known_accesses(&code), []);
+    }
 }
