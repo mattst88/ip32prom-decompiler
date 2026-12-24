@@ -35,6 +35,16 @@ macro_rules! M {
     };
 }
 
+/// Macro to create the (address, "name") tuple for a field of the ARCS SPB.
+macro_rules! SPB {
+    ($base:ident, $offset:ident) => {
+        (
+            $base + $offset,
+            concat!(stringify!($base), " + ", stringify!($offset)),
+        )
+    };
+}
+
 /// System constants and device register lookup tables.
 /// Maps device base addresses to their register offset tables, and
 /// provides lookup for well-known constants (magic numbers, addresses, etc.)
@@ -82,18 +92,18 @@ impl SystemConstants {
             // Low memory areas
             M!(ARCS_SPB),
             // SPB offsets
-            (ARCS_SPB + ARCS_SPB_OFFSET_LENGTH, "ARCS_SPB + ARCS_SPB_OFFSET_LENGTH"),
-            (ARCS_SPB + ARCS_SPB_OFFSET_VERSION, "ARCS_SPB + ARCS_SPB_OFFSET_VERSION"),
-            (ARCS_SPB + ARCS_SPB_OFFSET_REVISION, "ARCS_SPB + ARCS_SPB_OFFSET_REVISION"),
-            (ARCS_SPB + ARCS_SPB_OFFSET_RESTART_BLOCK, "ARCS_SPB + ARCS_SPB_OFFSET_RESTART_BLOCK"),
-            (ARCS_SPB + ARCS_SPB_OFFSET_DEBUG_BLOCK, "ARCS_SPB + ARCS_SPB_OFFSET_DEBUG_BLOCK"),
-            (ARCS_SPB + ARCS_SPB_OFFSET_GE_VECTOR, "ARCS_SPB + ARCS_SPB_OFFSET_GE_VECTOR"),
-            (ARCS_SPB + ARCS_SPB_OFFSET_UTLB_MISS_VECTOR, "ARCS_SPB + ARCS_SPB_OFFSET_UTLB_MISS_VECTOR"),
-            (ARCS_SPB + ARCS_SPB_OFFSET_FIRMWARE_VECTOR_LENGTH, "ARCS_SPB + ARCS_SPB_OFFSET_FIRMWARE_VECTOR_LENGTH"),
-            (ARCS_SPB + ARCS_SPB_OFFSET_FIRMWARE_VECTOR, "ARCS_SPB + ARCS_SPB_OFFSET_FIRMWARE_VECTOR"),
-            (ARCS_SPB + ARCS_SPB_OFFSET_PRIVATE_VECTOR_LENGTH, "ARCS_SPB + ARCS_SPB_OFFSET_PRIVATE_VECTOR_LENGTH"),
-            (ARCS_SPB + ARCS_SPB_OFFSET_PRIVATE_VECTOR, "ARCS_SPB + ARCS_SPB_OFFSET_PRIVATE_VECTOR"),
-            (ARCS_SPB + ARCS_SPB_OFFSET_ADAPTER_COUNT, "ARCS_SPB + ARCS_SPB_OFFSET_ADAPTER_COUNT"),
+            SPB!(ARCS_SPB, ARCS_SPB_OFFSET_LENGTH),
+            SPB!(ARCS_SPB, ARCS_SPB_OFFSET_VERSION),
+            SPB!(ARCS_SPB, ARCS_SPB_OFFSET_REVISION),
+            SPB!(ARCS_SPB, ARCS_SPB_OFFSET_RESTART_BLOCK),
+            SPB!(ARCS_SPB, ARCS_SPB_OFFSET_DEBUG_BLOCK),
+            SPB!(ARCS_SPB, ARCS_SPB_OFFSET_GE_VECTOR),
+            SPB!(ARCS_SPB, ARCS_SPB_OFFSET_UTLB_MISS_VECTOR),
+            SPB!(ARCS_SPB, ARCS_SPB_OFFSET_FIRMWARE_VECTOR_LENGTH),
+            SPB!(ARCS_SPB, ARCS_SPB_OFFSET_FIRMWARE_VECTOR),
+            SPB!(ARCS_SPB, ARCS_SPB_OFFSET_PRIVATE_VECTOR_LENGTH),
+            SPB!(ARCS_SPB, ARCS_SPB_OFFSET_PRIVATE_VECTOR),
+            SPB!(ARCS_SPB, ARCS_SPB_OFFSET_ADAPTER_COUNT),
             M!(FIRMWARE_VECTOR),
             M!(PRIVATE_VECTOR),
             // Device base addresses
