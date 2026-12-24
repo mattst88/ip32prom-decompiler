@@ -715,14 +715,44 @@ fn emit_ip32_definitions(file: &mut OutputFile, sys_consts: &SystemConstants) ->
     writeln!(file, "/* MACE Ethernet Interface Registers */")?;
     emit_define!(file, "MACE_ETH_MAC_CONTROL", "0x00")?;
     emit_define!(file, "MACE_ETH_INTR_STATUS", "0x08")?;
+    emit_define!(file, "MACE_ETH_DMA_CONTROL", "0x10")?;
+    emit_define!(file, "MACE_ETH_TX_RING_RD_PTR", "0x34")?;
+    emit_define!(file, "MACE_ETH_TX_RING_WR_PTR", "0x36")?;
     emit_define!(file, "MACE_ETH_RX_MCL_WR_PTR", "0x45")?;
     emit_define!(file, "MACE_ETH_RX_MCL_RD_PTR", "0x46")?;
     emit_define!(file, "MACE_ETH_RX_MCL_DEPTH", "0x47")?;
+    emit_define!(file, "MACE_ETH_PHY_DATA", "0x60")?;
+    emit_define!(file, "MACE_ETH_PHY_ADDRESS", "0x68")?;
+    emit_define!(file, "MACE_ETH_PHY_READ_START", "0x70")?;
+    emit_define!(file, "MACE_ETH_PHYS_ADDR", "0xa0")?;
+    emit_define!(file, "MACE_ETH_SECONDARY_PHYS_ADDR", "0xa8")?;
+    emit_define!(file, "MACE_ETH_MULTICAST_FILTER", "0xb0")?;
+    emit_define!(file, "MACE_ETH_TX_RING_BASE", "0xb8")?;
     emit_define!(file, "MACE_ETH_MCL_RECEIVE_FIFO(x)", "((x) + 0x100)")?;
     writeln!(file)?;
 
     // Size of the driver's receive buffers, not a hardware value
     emit_define!(file, "ETH_RX_BUFFER_SIZE", "0x800")?;
+    writeln!(file)?;
+
+    // mace.pdf, page 71, TABLE 38. The IPG fields are the inter-packet gaps
+    writeln!(file, "/* MACE Ethernet Register Bits */")?;
+    emit_define!(file, "MACE_ETH_MAC_CONTROL_RESET", "(1 << 0)")?;
+    emit_define!(file, "MACE_ETH_MAC_CONTROL_FULL_DUPLEX", "(1 << 1)")?;
+    emit_define!(file, "MACE_ETH_MAC_CONTROL_LOOPBACK", "(1 << 2)")?;
+    emit_define!(file, "MACE_ETH_MAC_CONTROL_100MBIT", "(1 << 3)")?;
+    emit_define!(file, "MACE_ETH_MAC_CONTROL_FILTER_MASK", "(3 << 5)")?;
+    emit_define!(file, "MACE_ETH_MAC_CONTROL_FILTER_MULTICAST", "(1 << 5)")?;
+    emit_define!(file, "MACE_ETH_MAC_CONTROL_IPG(ipgt, ipgr1, ipgr2)", "(((ipgt) << 8) | ((ipgr1) << 15) | ((ipgr2) << 22))")?;
+    emit_define!(file, "MACE_ETH_MAC_CONTROL_REV_SHIFT", "29")?;
+    // mace.pdf, page 73, TABLE 40. DMA Control Register
+    emit_define!(file, "MACE_ETH_DMA_CONTROL_TX_ENABLE", "(1 << 1)")?;
+    emit_define!(file, "MACE_ETH_DMA_CONTROL_RX_OFFSET(x)", "((x) << 12)")?;
+    emit_define!(file, "MACE_ETH_DMA_CONTROL_RX_ENABLE", "(1 << 15)")?;
+    // mace.pdf, page 76, TABLEs 47 and 48. PHY registers
+    emit_define!(file, "MACE_ETH_PHY_DATA_BUSY_SHIFT", "16")?;
+    emit_define!(file, "MACE_ETH_PHY_ADDRESS_REGISTER_MASK", "0x1f")?;
+    emit_define!(file, "MACE_ETH_PHY_ADDRESS_DEVICE_SHIFT", "5")?;
     writeln!(file)?;
 
     // PS/2 Interface Registers
