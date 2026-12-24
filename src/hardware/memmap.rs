@@ -137,6 +137,10 @@ pub const BASE_UART_1: u32 = KSEG1 | PHYS_BASE_MACE | MACE_ISA_EXTERNAL | MACE_I
 pub const BASE_UART_2: u32 = KSEG1 | PHYS_BASE_MACE | MACE_ISA_EXTERNAL | MACE_ISA_UART_2;
 pub const BASE_RTC: u32 = KSEG1 | PHYS_BASE_MACE | MACE_ISA_EXTERNAL | MACE_ISA_RTC;
 
+/// 16550 used by POST1 for debug output. Registers are 0x100 apart. Reads use
+/// byte 3 of the register, and writes put the data in the low address byte.
+pub const DEBUG_UART_BASE: u32 = KSEG1 | 0x1fd0_0000;
+
 /// BYTE_OFFSET for RTC/UART register access (because devices are little endian?)
 pub const BYTE_OFFSET: i32 = 7;
 

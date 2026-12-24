@@ -142,6 +142,16 @@ impl SystemConstants {
             M!(BASE_UST),
             M!(BASE_UART_1),
             M!(BASE_UART_2),
+            // Debug UART. DEBUG_UART_BASE + 0x100 is also IER, see operands.json.
+            (DEBUG_UART_BASE + 0x003, "DEBUG_UART_READ(UART_DATA)"),
+            (DEBUG_UART_BASE + 0x503, "DEBUG_UART_READ(UART_LSR)"),
+            (DEBUG_UART_BASE + 0x703, "DEBUG_UART_READ(UART_SCR)"),
+            (DEBUG_UART_BASE + 0x018, "DEBUG_UART_WRITE(UART_DLL, 0x18)"),
+            (DEBUG_UART_BASE + 0x100, "DEBUG_UART_WRITE(UART_DLM, 0)"),
+            (DEBUG_UART_BASE + 0x303, "DEBUG_UART_WRITE(UART_LCR, 3)"),
+            (DEBUG_UART_BASE + 0x380, "DEBUG_UART_WRITE(UART_LCR, 0x80)"),
+            (DEBUG_UART_BASE + 0x400, "DEBUG_UART_WRITE(UART_MCR, 0)"),
+            (DEBUG_UART_BASE + 0x7de, "DEBUG_UART_WRITE(UART_SCR, 0xde)"),
             M!(BASE_RTC),
         ]);
 
