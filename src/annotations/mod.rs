@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Annotation loading and management for labels, comments, functions, operands, and relocations.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs::File;
@@ -20,8 +20,9 @@ pub fn strip_hex_prefix(s: &str) -> &str {
 }
 
 /// Parse a hex address string with optional 0x/0X prefix
-fn parse_hex_addr(s: &str) -> Option<u32> {
-    u32::from_str_radix(strip_hex_prefix(s), 16).ok()
+fn parse_hex_addr(s: &str) -> Result<u32> {
+    u32::from_str_radix(strip_hex_prefix(s), 16)
+        .with_context(|| format!("Invalid hex address {:?}", s))
 }
 
 /// Load and deserialize a JSON file with standardized error context.
@@ -39,15 +40,21 @@ pub struct AddrMap<T>(HashMap<u32, T>);
 
 impl<T: serde::de::DeserializeOwned> AddrMap<T> {
     pub fn load(path: &PathBuf, description: &str) -> Result<Self> {
-        let json: Vec<HashMap<String, T>> = load_json_file(path, description)?;
+        let json = load_json_file(path, description)?;
+        Self::from_entries(json).with_context(|| format!("Invalid {} file {:?}", description, path))
+    }
 
+    /// Build the map, rejecting unparsable addresses and addresses that appear
+    /// in more than one entry.
+    fn from_entries(entries: Vec<HashMap<String, T>>) -> Result<Self> {
         let mut map = HashMap::new();
-        for entry in json {
-            for (addr_str, value) in entry {
-                if let Some(addr) = parse_hex_addr(&addr_str) {
-                    map.insert(addr, value);
-                }
-            }
+        for (addr_str, value) in entries.into_iter().flatten() {
+            let addr = parse_hex_addr(&addr_str)?;
+            ensure!(
+                map.insert(addr, value).is_none(),
+                "Duplicate address {:#x}",
+                addr
+            );
         }
         Ok(AddrMap(map))
     }
@@ -359,19 +366,17 @@ impl Relocations {
 
         let relocations = entries
             .into_iter()
-            .filter_map(|entry| {
-                let rom_start = parse_hex_addr(&entry.rom_start)?;
-                let rom_end = parse_hex_addr(&entry.rom_end)?;
-                let vma = parse_hex_addr(&entry.vma)?;
-                Some(Relocation {
+            .map(|entry| {
+                Ok(Relocation {
+                    rom_start: parse_hex_addr(&entry.rom_start)?,
+                    rom_end: parse_hex_addr(&entry.rom_end)?,
+                    vma: parse_hex_addr(&entry.vma)?,
                     section: entry.section,
-                    rom_start,
-                    rom_end,
-                    vma,
                     elf_section: entry.elf_section,
                 })
             })
-            .collect();
+            .collect::<Result<_>>()
+            .with_context(|| format!("Invalid relocations file {:?}", path))?;
 
         Ok(Relocations(relocations))
     }
@@ -527,5 +532,33 @@ impl Annotations {
         }
 
         all_used
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn addr_map(json: &str) -> Result<AddrMap<String>> {
+        AddrMap::from_entries(serde_json::from_str(json).unwrap())
+    }
+
+    #[test]
+    fn test_addr_map_valid() {
+        let map = addr_map(r#"[{ "0x10": "a" }, { "0x20": "b" }, {}]"#).unwrap();
+        assert_eq!(map.len(), 2);
+        assert_eq!(map.get_str(0x20), Some("b"));
+    }
+
+    #[test]
+    fn test_addr_map_invalid_address() {
+        let err = addr_map(r#"[{ "0x1g": "a" }]"#).unwrap_err();
+        assert!(err.to_string().contains("0x1g"));
+    }
+
+    #[test]
+    fn test_addr_map_duplicate_address() {
+        let err = addr_map(r#"[{ "0xab": "a" }, { "0xAB": "b" }]"#).unwrap_err();
+        assert!(err.to_string().contains("0xab"));
     }
 }
