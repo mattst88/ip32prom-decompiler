@@ -12,8 +12,12 @@ use std::io::Write;
 use std::path::Path;
 
 use super::util::create_output_file;
-use crate::section::Section;
-use crate::shdr::{SHDR_SIZE, SUBSECTION_HEADER_SIZE, SUBSECTION_RODATA, SUBSECTION_RWDATA};
+use crate::section::{Section, subsection_name};
+use crate::shdr::{SHDR_SIZE, SUBSECTION_HEADER_SIZE};
+
+/// Linker script line that drops sections the assembler adds on its own
+const DISCARD_SECTIONS: &str =
+    "  /DISCARD/ : { *(.MIPS.options) *(.MIPS.abiflags) *(.gnu.attributes) *(.reginfo) }";
 
 /// Generate a linker script for a section
 pub fn generate_linker_script(section: &Section, output_path: &Path) -> Result<()> {
@@ -32,7 +36,7 @@ pub fn generate_linker_script(section: &Section, output_path: &Path) -> Result<(
     // Define program headers - main segment and one for each virtual subsection
     write!(file, "PHDRS {{ {} PT_LOAD;", section.shdr.name)?;
     for vsub in section.virtual_subsections.iter() {
-        let elf_section = vsub.elf_section.as_deref().unwrap_or("text_ram");
+        let elf_section = vsub.elf_section_name();
         write!(
             file,
             " {} PT_LOAD AT({:#010x});",
@@ -55,53 +59,27 @@ pub fn generate_linker_script(section: &Section, output_path: &Path) -> Result<(
         writeln!(file, "  __lma_pos = {:#010x} + SIZEOF(.text);", start_addr)?;
         writeln!(file)?;
 
-        // rodata header - VMA doesn't matter (no symbols), LMA chained
-        writeln!(
-            file,
-            "  .rodata_header : AT(__lma_pos) {{ *(.rodata_header) }} :{}",
-            section.shdr.name
-        )?;
-        writeln!(file, "  __lma_pos = __lma_pos + SIZEOF(.rodata_header);")?;
-        writeln!(file)?;
+        // Data subsections: the header's VMA doesn't matter (no symbols), and the
+        // data is at its runtime address. LMAs are chained.
+        for (i, subsection) in section.subsections.iter().enumerate().skip(1) {
+            let name = subsection_name(i);
+            writeln!(
+                file,
+                "  .{name}_header : AT(__lma_pos) {{ *(.{name}_header) }} :{}",
+                section.shdr.name
+            )?;
+            writeln!(file, "  __lma_pos = __lma_pos + SIZEOF(.{name}_header);")?;
+            writeln!(file)?;
 
-        // rodata section - VMA at runtime address, LMA chained
-        let rodata_addr = section
-            .subsections
-            .get(SUBSECTION_RODATA)
-            .map(|s| s.load_addr)
-            .unwrap_or(0);
-        writeln!(file, "  . = {:#010x};", rodata_addr)?;
-        writeln!(
-            file,
-            "  .rodata : AT(__lma_pos) {{ *(.rodata) }} :{}",
-            section.shdr.name
-        )?;
-        writeln!(file, "  __lma_pos = __lma_pos + SIZEOF(.rodata);")?;
-        writeln!(file)?;
-
-        // rwdata header - LMA chained
-        writeln!(
-            file,
-            "  .rwdata_header : AT(__lma_pos) {{ *(.rwdata_header) }} :{}",
-            section.shdr.name
-        )?;
-        writeln!(file, "  __lma_pos = __lma_pos + SIZEOF(.rwdata_header);")?;
-        writeln!(file)?;
-
-        // rwdata section - VMA at runtime address, LMA chained
-        let data_addr = section
-            .subsections
-            .get(SUBSECTION_RWDATA)
-            .map(|s| s.load_addr)
-            .unwrap_or(0);
-        writeln!(file, "  . = {:#010x};", data_addr)?;
-        writeln!(
-            file,
-            "  .rwdata : AT(__lma_pos) {{ *(.rwdata) }} :{}",
-            section.shdr.name
-        )?;
-        writeln!(file, "  __lma_pos = __lma_pos + SIZEOF(.rwdata);")?;
-        writeln!(file)?;
+            writeln!(file, "  . = {:#010x};", subsection.load_addr)?;
+            writeln!(
+                file,
+                "  .{name} : AT(__lma_pos) {{ *(.{name}) }} :{}",
+                section.shdr.name
+            )?;
+            writeln!(file, "  __lma_pos = __lma_pos + SIZEOF(.{name});")?;
+            writeln!(file)?;
+        }
 
         // sentinel - LMA chained
         writeln!(
@@ -112,10 +90,7 @@ pub fn generate_linker_script(section: &Section, output_path: &Path) -> Result<(
         writeln!(file)?;
 
         // Discard unwanted sections
-        writeln!(
-            file,
-            "  /DISCARD/ : {{ *(.MIPS.options) *(.MIPS.abiflags) *(.gnu.attributes) *(.reginfo) }}"
-        )?;
+        writeln!(file, "{}", DISCARD_SECTIONS)?;
     } else if !section.virtual_subsections.is_empty() {
         // Section with virtual (relocated) subsections
         // We need to emit .text at ROM address, then virtual subsections with VMA/LMA separation,
@@ -128,7 +103,7 @@ pub fn generate_linker_script(section: &Section, output_path: &Path) -> Result<(
 
         // Virtual subsections - each has VMA (execution address) and LMA (ROM storage address)
         for (i, vsub) in section.virtual_subsections.iter().enumerate() {
-            let elf_section = vsub.elf_section.as_deref().unwrap_or("text_ram");
+            let elf_section = vsub.elf_section_name();
             let segment_index = i + 1;
 
             writeln!(
@@ -170,10 +145,7 @@ pub fn generate_linker_script(section: &Section, output_path: &Path) -> Result<(
         }
 
         // Discard unwanted sections
-        writeln!(
-            file,
-            "  /DISCARD/ : {{ *(.MIPS.options) *(.MIPS.abiflags) *(.gnu.attributes) *(.reginfo) }}"
-        )?;
+        writeln!(file, "{}", DISCARD_SECTIONS)?;
     } else {
         // Simple section - no subsections or virtual subsections
         writeln!(file, "  . = {:#010x};", start_addr)?;

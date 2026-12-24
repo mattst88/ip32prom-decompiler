@@ -627,19 +627,19 @@ impl Section {
     pub fn elf_sections_for_objcopy(&self) -> Vec<String> {
         if self.subsections.len() > 1 {
             // Loadable section with multiple subsections (like firmware)
-            vec![
-                ".text".to_string(),
-                ".rodata_header".to_string(),
-                ".rodata".to_string(),
-                ".rwdata_header".to_string(),
-                ".rwdata".to_string(),
-                ".sentinel".to_string(),
-            ]
+            let mut sections = vec![".text".to_string()];
+            for i in 1..self.subsections.len() {
+                let name = subsection_name(i);
+                sections.push(format!(".{}_header", name));
+                sections.push(format!(".{}", name));
+            }
+            sections.push(".sentinel".to_string());
+            sections
         } else if !self.virtual_subsections.is_empty() {
             // Section with virtual (relocated) subsections (like post1)
             let mut sections = vec![".text".to_string()];
             for (i, vsub) in self.virtual_subsections.iter().enumerate() {
-                let elf_section = vsub.elf_section.as_deref().unwrap_or("text_ram");
+                let elf_section = vsub.elf_section_name();
                 sections.push(format!(".{}", elf_section));
                 sections.push(format!(".text_after_{}", i + 1));
             }

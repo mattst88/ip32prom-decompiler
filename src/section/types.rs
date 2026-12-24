@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::shdr::SUBSECTION_HEADER_SIZE;
+use crate::shdr::{SUBSECTION_HEADER_SIZE, SUBSECTION_RODATA, SUBSECTION_RWDATA};
 
 /// Classification of data at a given offset
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -220,6 +220,15 @@ impl RegisterTracker {
     }
 }
 
+/// Get the ELF section name for a data subsection index.
+pub fn subsection_name(index: usize) -> &'static str {
+    match index {
+        SUBSECTION_RODATA => "rodata",
+        SUBSECTION_RWDATA => "rwdata",
+        _ => panic!("Unexpected subsection index: {}", index),
+    }
+}
+
 /// A subsection within a loadable section
 #[derive(Debug, Clone)]
 pub struct Subsection {
@@ -245,6 +254,11 @@ pub struct Subsection {
 }
 
 impl Subsection {
+    /// ELF section name for a virtual subsection, without the leading dot.
+    pub fn elf_section_name(&self) -> &str {
+        self.elf_section.as_deref().unwrap_or("text_ram")
+    }
+
     /// Check if an address is within this subsection's mapped range (VMA space).
     pub fn contains_addr(&self, addr: u32) -> bool {
         if self.is_first {

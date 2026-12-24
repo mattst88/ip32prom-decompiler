@@ -15,10 +15,10 @@ use crate::mips::format::{format_instruction_for_gas, replace_magic_constants};
 use crate::mips::insn::is_branch;
 use crate::output::util::{OutputFile, count_consecutive_words, create_output_file, read_word};
 use crate::output::writer::{AssemblyWriter, build_comment};
-use crate::section::{DataType, Section, escape_string};
+use crate::section::{DataType, Section, escape_string, subsection_name};
 use crate::shdr::{
     ELF_OFFSET_EHSIZE, ELF_OFFSET_PHNUM, ELF_OFFSET_PHOFF, ELF_OFFSET_SHNUM, ELF_OFFSET_SHOFF,
-    SHDR_SIZE, SUBSECTION_HEADER_SIZE, SUBSECTION_RODATA, SUBSECTION_RWDATA,
+    SHDR_SIZE, SUBSECTION_HEADER_SIZE,
 };
 
 /// Context for assembly emission, bundling commonly-passed parameters.
@@ -34,15 +34,6 @@ struct EmissionContext<'a> {
     operands: &'a mut Operands,
     sys_consts: &'a SystemConstants,
     bss_names: &'a BssNames,
-}
-
-/// Get the ELF section name for a data subsection index.
-fn subsection_name(index: usize) -> &'static str {
-    match index {
-        SUBSECTION_RODATA => "rodata",
-        SUBSECTION_RWDATA => "rwdata",
-        _ => panic!("Unexpected subsection index: {}", index),
-    }
 }
 
 /// Extract disassembly info (mnemonic, op_str) from a Capstone instruction.
@@ -772,7 +763,7 @@ fn emit_code_with_virtual_subsections(
         .virtual_subsections
         .iter()
         .map(|vsub| {
-            let elf_section = vsub.elf_section.as_deref().unwrap_or("text_ram");
+            let elf_section = vsub.elf_section_name();
             (
                 vsub.code_offset,
                 vsub.code_offset + vsub.length,
