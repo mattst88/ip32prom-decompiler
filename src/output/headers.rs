@@ -639,20 +639,39 @@ fn emit_ip32_definitions(file: &mut OutputFile, sys_consts: &SystemConstants) ->
     emit_define!(file, "ISA_RESET", "0x01")?;
     // mace.pdf, TABLE 54. Flash-ROM/NIC control register
     emit_define!(file, "ISA_FLASH_ROM_WRITE_ENABLE", "(1 << 0)")?;
+    emit_define!(file, "ISA_PASSWORD_CLEAR", "(1 << 1)")?;
     emit_define!(file, "ISA_RED_LED", "(1 << 4)")?;
     emit_define!(file, "ISA_GREEN_LED", "(1 << 5)")?;
+    // mace.pdf, page 127, TABLE 58. Channel Control Register
+    emit_define!(file, "MACE_SERIAL_DMA_CONTROL_RESET", "(1 << 10)")?;
     writeln!(file)?;
 
     // PCI Host Bridge Registers
     // mace.pdf, page 162, TABLE 82. PCI Host Bridge Internal Registers
     writeln!(file, "/* MACE PCI Host Bridge Registers */")?;
     emit_device_registers(file, sys_consts, BASE_MACE_PCI, 2, true)?;
+    // mace.pdf, page 163, TABLE 84. PCI Error Flags Register
+    emit_define!(file, "MACE_PCI_ERROR_PARITY", "(1 << 24)")?;
+    emit_define!(file, "MACE_PCI_ERROR_SYSTEM", "(1 << 26)")?;
+    emit_define!(file, "MACE_PCI_ERROR_ILLEGAL", "(1 << 27)")?;
+    emit_define!(file, "MACE_PCI_ERROR_RETRY", "(1 << 28)")?;
+    emit_define!(file, "MACE_PCI_ERROR_DATA_PARITY", "(1 << 29)")?;
+    emit_define!(file, "MACE_PCI_ERROR_TARGET_ABORT", "(1 << 30)")?;
+    emit_define!(file, "MACE_PCI_ERROR_MASTER_ABORT", "(1 << 31)")?;
+    emit_define!(file, "MACE_PCI_ERROR_MASK", "(MACE_PCI_ERROR_MASTER_ABORT | MACE_PCI_ERROR_TARGET_ABORT | MACE_PCI_ERROR_DATA_PARITY | MACE_PCI_ERROR_RETRY | MACE_PCI_ERROR_ILLEGAL | MACE_PCI_ERROR_SYSTEM | MACE_PCI_ERROR_PARITY)")?;
+    // mace.pdf, pages 164 and 165, TABLE 85. PCI Host Bridge Control Register
+    emit_define!(file, "MACE_PCI_CONTROL_SERR_ENABLE", "(1 << 8)")?;
+    emit_define!(file, "MACE_PCI_CONTROL_PARITY_ENABLE", "(1 << 10)")?;
+    emit_define!(file, "MACE_PCI_CONTROL_ERROR_INT_ENABLE_MASK", "(0xff << 24)")?;
     writeln!(file)?;
 
     // Audio Interface Registers
     // mace.pdf, page 62, TABLE 26. Audio Interface Registers
     writeln!(file, "/* MACE Audio Interface Registers */")?;
     emit_device_registers(file, sys_consts, BASE_AUDIO, 2, true)?;
+    // mace.pdf, page 62, TABLE 27. Reset Control & Status Register
+    emit_define!(file, "MACE_AUDIO_STATUS_CODEC_RESET", "(1 << 0)")?;
+    emit_define!(file, "MACE_AUDIO_STATUS_CODEC_PRESENT", "(1 << 1)")?;
     emit_define!(file, "MACE_AUDIO_RING_CTRL_CHAN(x)", "(0x20 * (x) + 0x8 * 0)")?;
     emit_define!(file, "MACE_AUDIO_RD_PTR_CHAN(x)", "(0x20 * (x) + 0x8 * 1)")?;
     emit_define!(file, "MACE_AUDIO_WR_PTR_CHAN(x)", "(0x20 * (x) + 0x8 * 2)")?;
@@ -663,6 +682,11 @@ fn emit_ip32_definitions(file: &mut OutputFile, sys_consts: &SystemConstants) ->
     // mace.pdf, page 150, TABLE 76. I2C Interface Registers
     writeln!(file, "/* MACE I2C Interface Registers */")?;
     emit_device_registers(file, sys_consts, BASE_I2C, 2, true)?;
+    // mace.pdf, page 150, TABLE 77. Writing 0 to NOT_IDLE forces the idle state
+    emit_define!(file, "MACE_I2C_STATUS_NOT_IDLE", "(1 << 0)")?;
+    emit_define!(file, "MACE_I2C_STATUS_READ", "(1 << 1)")?;
+    emit_define!(file, "MACE_I2C_STATUS_BUSY_SHIFT", "4")?;
+    emit_define!(file, "MACE_I2C_STATUS_NACK_SHIFT", "5")?;
     writeln!(file)?;
 
     // UART Registers
@@ -705,6 +729,14 @@ fn emit_ip32_definitions(file: &mut OutputFile, sys_consts: &SystemConstants) ->
     // mace.pdf, page 140, TABLE 70. PS/2 Interface Registers
     writeln!(file, "/* MACE PS/2 Interface Registers */")?;
     emit_device_registers(file, sys_consts, BASE_KBD_MS, 2, true)?;
+    // mace.pdf, page 141, TABLE 73. Command and Control Register
+    emit_define!(file, "MACE_PS2_CONTROL_TX_ENABLE", "(1 << 1)")?;
+    emit_define!(file, "MACE_PS2_CONTROL_CLOCK_INHIBIT", "(1 << 4)")?;
+    // mace.pdf, page 142, TABLE 74. Status Register
+    emit_define!(file, "MACE_PS2_STATUS_TX_EMPTY", "(1 << 3)")?;
+    emit_define!(file, "MACE_PS2_STATUS_RX_FULL", "(1 << 4)")?;
+    emit_define!(file, "MACE_PS2_STATUS_PARITY_ERROR", "(1 << 6)")?;
+    emit_define!(file, "MACE_PS2_STATUS_FRAMING_ERROR", "(1 << 7)")?;
     writeln!(file)?;
 
     Ok(())
@@ -750,6 +782,16 @@ fn emit_crime_definitions(file: &mut OutputFile, sys_consts: &SystemConstants) -
 
     writeln!(file, "/* CRIME ID Register Bits */")?;
     emit_define!(file, "CRIME_ID_REV", "0x0f")?;
+    // crime.pdf, page 114
+    emit_define!(file, "CRIME_ID_PETTY_CRIME", "0xa0")?;
+    emit_define!(file, "CRIME_ID_CRIME_1_1", "0xa1")?;
+    writeln!(file)?;
+
+    // crime.pdf, page 152, Table 6-14. SDRAM_SIZE is set for 64 Mbit, clear for 16 Mbit
+    writeln!(file, "/* CRIME Bank Control Register Bits */")?;
+    emit_define!(file, "CRIME_BANK_CTRL_SDRAM_SIZE", "0x100")?;
+    emit_define!(file, "CRIME_BANK_CTRL_ADDR_MASK", "0x1f")?;
+    emit_define!(file, "CRIME_BANK_CTRL_ADDR_SHIFT", "25")?;
     writeln!(file)?;
 
     writeln!(file, "/* CRIME Control Register Bits */")?;
