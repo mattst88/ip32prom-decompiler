@@ -10,8 +10,8 @@ use capstone::prelude::*;
 use std::collections::{HashSet, VecDeque};
 
 use super::{
-    ConstructedAddr, DiscoveryResults, LuiState, RegisterLuiState, RegisterState, RegisterTracker,
-    Section, Signedness,
+    ConstructedAddr, DiscoveryResults, LuiState, RegisterState, RegisterTracker, SP, Section,
+    Signedness,
 };
 use crate::annotations::Functions;
 use crate::hardware::memmap::{
@@ -157,10 +157,25 @@ fn process_insn_for_lui_state(
 
     // Load/Store: Check for address construction with signed displacement
     if is_load_or_store(insn) {
+        let size = load_store_access_size(insn);
+        let mut loaded = None;
         if let MipsOperand::Mem(mem) = &operands[1]
             && let Some(base_reg) = capstone_reg_to_gpr_num(mem.base())
         {
-            if base_reg != 0
+            if base_reg == SP && regs.lui.get(SP).is_none() {
+                if insn_in(insn, LOAD_INSNS) {
+                    loaded = regs.load_stack(mem.disp(), size);
+                } else {
+                    regs.clear_stack(mem.disp(), size);
+                    if insn_in(insn, &[MipsInsn::MIPS_INS_SW, MipsInsn::MIPS_INS_SD])
+                        && let MipsOperand::Reg(src) = &operands[0]
+                        && let Some(src_num) = capstone_reg_to_gpr_num(*src)
+                        && let Some(addr) = regs.known_addrs.get(src_num)
+                    {
+                        regs.stack.insert(mem.disp(), (addr, size));
+                    }
+                }
+            } else if base_reg != 0
                 && let Some(lui_info) = regs.lui.get(base_reg)
             {
                 // Case 1: Base register has pending LUI state (lui + load/store pattern)
@@ -168,7 +183,7 @@ fn process_insn_for_lui_state(
                     lui_info.bits,
                     mem.disp() as i32,
                     Signedness::Signed,
-                    load_store_access_size(insn),
+                    size,
                 );
                 // Record for the lui instruction only if not already set
                 results
@@ -198,6 +213,19 @@ fn process_insn_for_lui_state(
         {
             // Only loads write to the destination; stores read from it
             regs.clear(dst_num);
+            // A narrower or unaligned load gets only part of the pointer
+            if let Some(addr) = loaded
+                && insn_in(
+                    insn,
+                    &[
+                        MipsInsn::MIPS_INS_LW,
+                        MipsInsn::MIPS_INS_LWU,
+                        MipsInsn::MIPS_INS_LD,
+                    ],
+                )
+            {
+                regs.known_addrs.set(dst_num, addr);
+            }
         }
         return;
     }
@@ -209,6 +237,27 @@ fn process_insn_for_lui_state(
             (capstone_reg_to_gpr_num(*dst), capstone_reg_to_gpr_num(*src))
     {
         regs.copy(src_num, dst_num);
+        return;
+    }
+
+    // Shifts by 32 come in pairs that sign or zero extend a 32-bit address
+    if insn_in(
+        insn,
+        &[
+            MipsInsn::MIPS_INS_DSLL32,
+            MipsInsn::MIPS_INS_DSRL32,
+            MipsInsn::MIPS_INS_DSRA32,
+        ],
+    ) && let (MipsOperand::Reg(dst), MipsOperand::Reg(src), MipsOperand::Imm(0)) =
+        (&operands[0], &operands[1], &operands[2])
+        && let (Some(dst_num), Some(src_num)) =
+            (capstone_reg_to_gpr_num(*dst), capstone_reg_to_gpr_num(*src))
+    {
+        let known_addr = regs.known_addrs.get(src_num);
+        regs.clear(dst_num);
+        if let Some(addr) = known_addr {
+            regs.known_addrs.set(dst_num, addr);
+        }
         return;
     }
 
@@ -335,18 +384,18 @@ fn process_visited_target(
 fn init_code_discovery_queue(
     section: &mut Section,
     funcs: &Functions,
-    queue: &mut VecDeque<(usize, RegisterLuiState)>,
+    queue: &mut VecDeque<(usize, RegisterTracker)>,
 ) {
     // Start at the first instruction in the SHDR header (offset 0)
-    queue.push_back((0, RegisterLuiState::default()));
+    queue.push_back((0, RegisterTracker::default()));
 
     // For loadable sections, only the first subsection contains code
     // Subsequent subsections contain data
     if let Some(first_subsection) = section.subsections.first() {
-        queue.push_back((first_subsection.code_offset, RegisterLuiState::default()));
+        queue.push_back((first_subsection.code_offset, RegisterTracker::default()));
     } else {
         // For non-loadable sections, start at the code after the SHDR header
-        queue.push_back((SHDR_SIZE, RegisterLuiState::default()));
+        queue.push_back((SHDR_SIZE, RegisterTracker::default()));
     }
 
     // Add MIPS BEV=1 exception vector entry points (relative to ROM_START)
@@ -364,7 +413,7 @@ fn init_code_discovery_queue(
         for &vec_offset in &exception_vectors {
             let section_offset = vec_offset.saturating_sub(section.shdr.offset);
             if section_offset >= SHDR_SIZE && section_offset < section.data.len() {
-                queue.push_back((section_offset, RegisterLuiState::default()));
+                queue.push_back((section_offset, RegisterTracker::default()));
                 section.exception_vectors.push(section_offset);
             }
         }
@@ -375,7 +424,7 @@ fn init_code_discovery_queue(
         if let Some(offset) = section.addr_to_offset(addr)
             && offset < section.data.len()
         {
-            queue.push_back((offset, RegisterLuiState::default()));
+            queue.push_back((offset, RegisterTracker::default()));
             section.mark_function_start(offset);
         }
     }
@@ -436,21 +485,21 @@ fn process_branch_target(
     target_offset: usize,
     section: &mut Section,
     visited: &HashSet<usize>,
-    queue: &mut VecDeque<(usize, RegisterLuiState)>,
-    lui_state: &RegisterLuiState,
+    queue: &mut VecDeque<(usize, RegisterTracker)>,
+    regs: &RegisterTracker,
     results: &mut DiscoveryResults,
 ) {
     if is_call_instruction(cs, insn) {
         section.mark_function_start(target_offset);
         if !visited.contains(&target_offset) {
-            queue.push_back((target_offset, RegisterLuiState::default()));
+            queue.push_back((target_offset, RegisterTracker::default()));
         }
     } else {
         section.mark_branch_target(target_offset);
         if !visited.contains(&target_offset) {
-            queue.push_back((target_offset, lui_state.clone()));
+            queue.push_back((target_offset, regs.clone()));
         } else {
-            let mut path_regs = RegisterTracker::from_lui_state(lui_state.clone());
+            let mut path_regs = regs.clone();
             process_visited_target(cs, section, target_offset, &mut path_regs, results);
         }
     }
@@ -466,8 +515,8 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
         return;
     }
 
-    // Queue stores (offset, lui_state) pairs
-    let mut queue: VecDeque<(usize, RegisterLuiState)> = VecDeque::new();
+    // Queue stores (offset, register state) pairs
+    let mut queue: VecDeque<(usize, RegisterTracker)> = VecDeque::new();
     let mut visited: HashSet<usize> = HashSet::new();
 
     // Accumulated results from code discovery
@@ -475,10 +524,7 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
 
     init_code_discovery_queue(section, funcs, &mut queue);
 
-    while let Some((offset, lui_state)) = queue.pop_front() {
-        // Track known constructed addresses for this basic block
-        let mut regs = RegisterTracker::from_lui_state(lui_state);
-
+    while let Some((offset, mut regs)) = queue.pop_front() {
         if visited.contains(&offset) {
             // Offset already visited, but we may have lui state that needs to be paired
             // with instructions at this offset.
@@ -547,7 +593,7 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
                         section,
                         &visited,
                         &mut queue,
-                        &regs.lui,
+                        &regs,
                         &mut results,
                     );
                 }
@@ -556,6 +602,10 @@ pub fn discover_code(cs: &Capstone, section: &mut Section, funcs: &Functions) {
                 // since the delay slot is not executed when the branch is not taken
                 if let Some(saved) = saved_regs {
                     regs = saved;
+                }
+
+                if is_call_instruction(cs, insn) {
+                    regs.clear_caller_saved();
                 }
 
                 if is_unconditional_branch(insn) {
@@ -670,5 +720,68 @@ mod tests {
             NOP,
         ];
         assert_eq!(known_accesses(&code), [(4, (0x8105_1000, 4))]);
+    }
+
+    #[test]
+    fn test_known_address_across_branch_and_call() {
+        // The access is reached through a branch, after a call that may overwrite $t0
+        let code = [
+            LUI_T0, ADDIU_T0, 0x10400003, // beqz $v0, to the load
+            NOP, 0x0c000000, // jal
+            NOP, LW_V0_4_T0, JR_RA, NOP,
+        ];
+        assert_eq!(known_accesses(&code), [(6, (0x8105_1000, 4))]);
+
+        let mut after_call = code;
+        after_call[2] = NOP;
+        assert_eq!(known_accesses(&after_call), []);
+    }
+
+    #[test]
+    fn test_known_address_saved_on_stack() {
+        let mut code = [
+            LUI_T0, ADDIU_T0, 0xafa80010, // sw $t0, 0x10($sp)
+            0x8fa40010, // lw $a0, 0x10($sp)
+            0x8c820008, // lw $v0, 8($a0)
+            JR_RA, NOP,
+        ];
+        assert_eq!(known_accesses(&code), [(4, (0x8105_1000, 8))]);
+
+        code[3] = 0x93a40010; // lbu $a0, 0x10($sp)
+        assert_eq!(known_accesses(&code), []);
+    }
+
+    #[test]
+    fn test_stack_slot_of_another_size() {
+        // A load of the upper half of a saved doubleword
+        let code = [
+            LUI_T0, ADDIU_T0, 0xffa80010, // sd $t0, 0x10($sp)
+            0x8fa40010, // lw $a0, 0x10($sp)
+            0x8c820008, // lw $v0, 8($a0)
+            JR_RA, NOP,
+        ];
+        assert_eq!(known_accesses(&code), []);
+
+        // A store that overlaps the saved word
+        let code = [
+            LUI_T0, ADDIU_T0, 0xafa80014, // sw $t0, 0x14($sp)
+            0xffa00010, // sd $zero, 0x10($sp)
+            0x8fa40014, // lw $a0, 0x14($sp)
+            0x8c820008, // lw $v0, 8($a0)
+            JR_RA, NOP,
+        ];
+        assert_eq!(known_accesses(&code), []);
+    }
+
+    #[test]
+    fn test_new_stack_pointer_has_no_saved_addresses() {
+        let code = [
+            LUI_T0, ADDIU_T0, 0xafa80010, // sw $t0, 0x10($sp)
+            0x03c0e825, // move $sp, $fp
+            0x8fa40010, // lw $a0, 0x10($sp)
+            0x8c820008, // lw $v0, 8($a0)
+            JR_RA, NOP,
+        ];
+        assert_eq!(known_accesses(&code), []);
     }
 }

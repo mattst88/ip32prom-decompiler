@@ -196,27 +196,53 @@ pub struct RegisterTracker {
     /// This is used after ADDIU/ORI completes an address construction,
     /// so subsequent load/stores with non-zero offsets can still be recognized.
     pub known_addrs: RegisterState<u32>,
+    /// Known addresses saved in the stack frame and the size of the store that
+    /// saved them, by offset from `$sp`
+    pub stack: HashMap<i64, (u32, u8)>,
 }
 
-impl RegisterTracker {
-    /// Start tracking with inherited lui state and no known addresses.
-    pub fn from_lui_state(lui: RegisterLuiState) -> Self {
-        Self {
-            lui,
-            known_addrs: RegisterState::default(),
-        }
-    }
+/// GPR number of the stack pointer
+pub const SP: usize = 29;
 
+impl RegisterTracker {
     /// Forget everything about a register that has been overwritten.
     pub fn clear(&mut self, reg: usize) {
         self.lui.clear(reg);
         self.known_addrs.clear(reg);
+        if reg == SP {
+            self.stack.clear();
+        }
     }
 
     /// Copy everything known about one register to another.
     pub fn copy(&mut self, src_reg: usize, dst_reg: usize) {
         self.lui.copy(src_reg, dst_reg);
         self.known_addrs.copy(src_reg, dst_reg);
+        if dst_reg == SP {
+            self.stack.clear();
+        }
+    }
+
+    /// Get the known address that a load from the stack frame reads, if it reads
+    /// all of what was saved.
+    pub fn load_stack(&self, offset: i64, size: u8) -> Option<u32> {
+        let &(addr, saved_size) = self.stack.get(&offset)?;
+        (size == saved_size).then_some(addr)
+    }
+
+    /// Forget the known addresses that a store to the stack frame overwrites.
+    pub fn clear_stack(&mut self, offset: i64, size: u8) {
+        let end = offset + i64::from(size);
+        self.stack.retain(|&saved, &mut (_, saved_size)| {
+            saved >= end || saved + i64::from(saved_size) <= offset
+        });
+    }
+
+    /// Forget the known addresses in registers that a function call may overwrite.
+    pub fn clear_caller_saved(&mut self) {
+        for reg in (1..=15).chain([24, 25]) {
+            self.known_addrs.clear(reg);
+        }
     }
 }
 
