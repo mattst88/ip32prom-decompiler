@@ -7,14 +7,13 @@
 use anyhow::{Context, Result, ensure};
 use byteorder::{BigEndian, ByteOrder};
 use capstone::prelude::*;
-use std::fs::File;
 use std::path::Path;
 
 use crate::annotations::{Annotations, BssNames, Comments, Functions, Labels, Operands};
 use crate::hardware::SystemConstants;
 use crate::mips::format::{format_instruction_for_gas, replace_magic_constants};
 use crate::mips::insn::is_branch;
-use crate::output::util::{count_consecutive_words, create_output_file, read_word};
+use crate::output::util::{OutputFile, count_consecutive_words, create_output_file, read_word};
 use crate::output::writer::{AssemblyWriter, build_comment};
 use crate::section::{DataType, Section, escape_string};
 use crate::shdr::{
@@ -56,7 +55,7 @@ fn get_disasm_info<'a>(insn: &'a capstone::Insn) -> (&'a str, &'a str) {
 
 /// Emit a label and optional function header for the given offset, if applicable.
 fn emit_label_and_function_header(
-    w: &mut AssemblyWriter<File>,
+    w: &mut AssemblyWriter<OutputFile>,
     ctx: &mut EmissionContext,
     offset: usize,
     addr: u32,
@@ -75,7 +74,7 @@ fn emit_label_and_function_header(
 /// Emit a single instruction at the given offset.
 /// Returns (new_offset, is_branch) where is_branch indicates if this instruction has a delay slot.
 fn emit_instruction(
-    w: &mut AssemblyWriter<File>,
+    w: &mut AssemblyWriter<OutputFile>,
     ctx: &mut EmissionContext,
     offset: usize,
     prev_was_branch: bool,
@@ -164,7 +163,7 @@ fn fill_end_before_string(section: &Section, start_offset: usize, end_offset: us
 /// a symbolic device address if it matches a known device register, or an operand
 /// replacement if one is defined for this address.
 fn emit_data_word(
-    w: &mut AssemblyWriter<File>,
+    w: &mut AssemblyWriter<OutputFile>,
     section: &Section,
     word: u32,
     addr: u32,
@@ -195,7 +194,7 @@ fn emit_data_word(
 /// Emit 4 bytes with labels at unaligned positions.
 /// If `fill_byte` is Some, emit that value for all bytes; otherwise read from section data.
 fn emit_word_as_bytes_with_labels(
-    w: &mut AssemblyWriter<File>,
+    w: &mut AssemblyWriter<OutputFile>,
     section: &Section,
     offset: usize,
     labels: &Labels,
@@ -215,7 +214,7 @@ fn emit_word_as_bytes_with_labels(
 /// Emit a run of padding bytes, breaking at label points.
 /// Uses .fill directives for efficiency, but breaks into byte emission at label boundaries.
 fn emit_padding_run(
-    w: &mut AssemblyWriter<File>,
+    w: &mut AssemblyWriter<OutputFile>,
     ctx: &EmissionContext,
     start_offset: usize,
     run_end: usize,
@@ -247,7 +246,7 @@ fn emit_padding_run(
 
 /// Emit a run of data words, emitting labels and handling unaligned labels.
 fn emit_data_word_run(
-    w: &mut AssemblyWriter<File>,
+    w: &mut AssemblyWriter<OutputFile>,
     ctx: &mut EmissionContext,
     start_offset: usize,
     run_end: usize,
@@ -297,7 +296,7 @@ fn find_run_end(
 /// Scans forward to find all consecutive bytes of the same type, then emits them.
 /// Returns the new offset after the run.
 fn emit_data_run(
-    w: &mut AssemblyWriter<File>,
+    w: &mut AssemblyWriter<OutputFile>,
     ctx: &mut EmissionContext,
     start_offset: usize,
     end_offset: usize,
@@ -318,7 +317,7 @@ fn emit_data_run(
 /// Emit a string at the given offset, handling any inner labels.
 /// Returns the new offset after the string (including padding).
 fn emit_string(
-    w: &mut AssemblyWriter<File>,
+    w: &mut AssemblyWriter<OutputFile>,
     ctx: &EmissionContext,
     offset: usize,
 ) -> Result<usize> {
@@ -446,7 +445,7 @@ fn check_skip_to_exception_vector(
 
 /// Emit code/data for a range of offsets
 fn emit_code_range(
-    w: &mut AssemblyWriter<File>,
+    w: &mut AssemblyWriter<OutputFile>,
     ctx: &mut EmissionContext,
     start_offset: usize,
     end_offset: usize,
@@ -500,7 +499,7 @@ fn emit_code_range(
 
 /// Emit a data section (like env or version) with byte-level string handling
 fn emit_data_section(
-    w: &mut AssemblyWriter<File>,
+    w: &mut AssemblyWriter<OutputFile>,
     section: &Section,
     start_offset: usize,
     end_offset: usize,
@@ -553,7 +552,7 @@ fn emit_data_section(
 /// For code sections, these are instructions (first is a branch, second is its delay slot).
 /// For data sections, these are emitted as .word directives.
 fn emit_initial_instructions(
-    w: &mut AssemblyWriter<File>,
+    w: &mut AssemblyWriter<OutputFile>,
     ctx: &mut EmissionContext,
 ) -> Result<()> {
     for offset in [0usize, 4usize] {
@@ -622,7 +621,7 @@ fn build_shdr_length_expr(num_subsections: usize) -> String {
 
 /// Emit a data subsection (rodata or rwdata) with its header.
 fn emit_data_subsection(
-    w: &mut AssemblyWriter<File>,
+    w: &mut AssemblyWriter<OutputFile>,
     ctx: &mut EmissionContext,
     subsection: &crate::section::Subsection,
     sect_name: &str,
@@ -663,7 +662,7 @@ fn emit_data_subsection(
 
 /// Emit a loadable section with subsections (text, rodata, rwdata, sentinel).
 fn emit_loadable_section(
-    w: &mut AssemblyWriter<File>,
+    w: &mut AssemblyWriter<OutputFile>,
     ctx: &mut EmissionContext,
     section_type_expr: &str,
 ) -> Result<()> {
@@ -729,7 +728,7 @@ fn emit_loadable_section(
 
 /// Emit a non-loadable section (no subsections).
 fn emit_non_loadable_section(
-    w: &mut AssemblyWriter<File>,
+    w: &mut AssemblyWriter<OutputFile>,
     ctx: &mut EmissionContext,
     section_type_expr: &str,
 ) -> Result<()> {
@@ -774,7 +773,7 @@ fn emit_non_loadable_section(
 /// Emit code for a section with virtual subsections.
 /// This handles the transitions between normal .text and virtual subsections.
 fn emit_code_with_virtual_subsections(
-    w: &mut AssemblyWriter<File>,
+    w: &mut AssemblyWriter<OutputFile>,
     ctx: &mut EmissionContext,
     code_start: usize,
     code_end: usize,
@@ -837,7 +836,7 @@ fn emit_code_with_virtual_subsections(
 }
 
 /// Emit ELF identification fields (bytes 0-7 of version header).
-fn emit_elf_ident(w: &mut AssemblyWriter<File>) -> Result<()> {
+fn emit_elf_ident(w: &mut AssemblyWriter<OutputFile>) -> Result<()> {
     // e_ident bytes 0-3: magic
     w.directive_with_comment("int", "ELF_MAGIC", "e_ident[EI_MAG0-3]")?;
     // e_ident bytes 4-7: class, data, version, osabi
@@ -849,7 +848,7 @@ fn emit_elf_ident(w: &mut AssemblyWriter<File>) -> Result<()> {
 }
 
 /// Emit SHDR metadata fields (magic, section_len, name_len block).
-fn emit_shdr_meta_fields(w: &mut AssemblyWriter<File>, section: &Section) -> Result<()> {
+fn emit_shdr_meta_fields(w: &mut AssemblyWriter<OutputFile>, section: &Section) -> Result<()> {
     w.directive_with_comment("int", "SHDR_MAGIC", "SHDR magic / e_ident[EI_PAD]")?;
     w.directive_with_comment("int", "version_end - version_start", "SHDR section_len")?;
     w.directive_with_comment("byte", "version_name_end - version_name_start", "name_len")?;
@@ -869,7 +868,7 @@ fn emit_shdr_meta_fields(w: &mut AssemblyWriter<File>, section: &Section) -> Res
 
 /// Emit a labeled string field with 4-byte alignment padding.
 fn emit_labeled_string(
-    w: &mut AssemblyWriter<File>,
+    w: &mut AssemblyWriter<OutputFile>,
     label_prefix: &str,
     content: &str,
 ) -> Result<()> {
@@ -884,7 +883,7 @@ fn emit_labeled_string(
 }
 
 /// Emit ELF header fields that overlay with the SHDR name/version area.
-fn emit_elf_overlay_fields(w: &mut AssemblyWriter<File>, data: &[u8]) -> Result<()> {
+fn emit_elf_overlay_fields(w: &mut AssemblyWriter<OutputFile>, data: &[u8]) -> Result<()> {
     let e_phoff = BigEndian::read_u32(&data[ELF_OFFSET_PHOFF..]);
     let e_shoff = BigEndian::read_u32(&data[ELF_OFFSET_SHOFF..]);
     let ehsize_word = BigEndian::read_u32(&data[ELF_OFFSET_EHSIZE..]);
@@ -921,7 +920,7 @@ fn emit_elf_overlay_fields(w: &mut AssemblyWriter<File>, data: &[u8]) -> Result<
 /// The version section starts with an ELF identification header (bytes 0-7),
 /// but bytes 8-63 follow the standard SHDR format. The SHDR magic appears
 /// at offset 8, overlaid with the ELF e_ident padding area.
-fn emit_version_section(w: &mut AssemblyWriter<File>, section: &Section) -> Result<()> {
+fn emit_version_section(w: &mut AssemblyWriter<OutputFile>, section: &Section) -> Result<()> {
     w.label_simple("version_start")?;
     w.comment("ELF/SHDR Header (64 bytes) - ELF e_ident overlaid on SHDR")?;
 
@@ -985,7 +984,8 @@ pub fn generate_assembly(
 
     // The "version" section has non-standard header data, so emit it as raw bytes
     if section.shdr.name == "version" {
-        return emit_version_section(&mut w, section);
+        emit_version_section(&mut w, section)?;
+        return w.flush();
     }
 
     // Create emission context for the section
@@ -1020,5 +1020,5 @@ pub fn generate_assembly(
 
     w.raw(&format!("\tsection_end {}", section.shdr.name))?;
 
-    Ok(())
+    w.flush()
 }

@@ -178,6 +178,7 @@ pub fn generate_makefile(output_path: &Path, sections: &[Section], has_trailing:
 
     // Phony targets
     writeln!(file, ".PHONY: all clean verify-checksums")?;
+    file.flush()?;
 
     Ok(())
 }

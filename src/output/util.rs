@@ -4,11 +4,20 @@
 use anyhow::{Context, Result};
 use byteorder::{BigEndian, ByteOrder};
 use std::fs::File;
+use std::io::BufWriter;
 use std::path::Path;
 
-/// Create an output file with a standardized error message.
-pub fn create_output_file(path: &Path, description: &str) -> Result<File> {
-    File::create(path).with_context(|| format!("Failed to create {} {:?}", description, path))
+/// Buffered writer used for all generated files.
+///
+/// Dropping a `BufWriter` discards any error from its final write, so callers
+/// must flush it explicitly once they are done.
+pub type OutputFile = BufWriter<File>;
+
+/// Create a buffered output file with a standardized error message.
+pub fn create_output_file(path: &Path, description: &str) -> Result<OutputFile> {
+    let file = File::create(path)
+        .with_context(|| format!("Failed to create {} {:?}", description, path))?;
+    Ok(BufWriter::new(file))
 }
 
 /// Read a 32-bit big-endian word from a byte slice at the given offset.

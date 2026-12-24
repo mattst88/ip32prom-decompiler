@@ -62,5 +62,5 @@ pub fn generate_trailing(
         }
     }
 
-    Ok(())
+    w.flush()
 }

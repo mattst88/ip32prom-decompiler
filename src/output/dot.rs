@@ -10,7 +10,7 @@
 use anyhow::Result;
 use capstone::Capstone;
 use std::collections::BTreeSet;
-use std::io::{BufWriter, Write};
+use std::io::Write;
 use std::path::Path;
 
 use super::util::create_output_file;
@@ -88,8 +88,7 @@ pub fn generate_dot(
     }
 
     // Write DOT output
-    let file = create_output_file(output_path, "DOT file")?;
-    let mut writer = BufWriter::new(file);
+    let mut writer = create_output_file(output_path, "DOT file")?;
 
     writeln!(writer, "digraph {} {{", section.shdr.name.replace('-', "_"))?;
     writeln!(writer, "    compound=true;")?;
@@ -256,6 +255,7 @@ pub fn generate_dot(
     }
 
     writeln!(writer, "}}")?;
+    writer.flush()?;
 
     Ok(())
 }

@@ -27,6 +27,12 @@ impl<W: Write> AssemblyWriter<W> {
         Self { writer }
     }
 
+    /// Flush the underlying writer, reporting any deferred write error.
+    pub fn flush(&mut self) -> Result<()> {
+        self.writer.flush()?;
+        Ok(())
+    }
+
     /// Get a mutable reference to the underlying writer.
     ///
     /// Use this for cases where the `AssemblyWriter` API doesn't provide

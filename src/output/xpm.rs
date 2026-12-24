@@ -5,11 +5,10 @@
 //! in each firmware section, making it easy to see code vs data regions.
 
 use anyhow::Result;
-use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 
-use super::util::create_output_file;
+use super::util::{OutputFile, create_output_file};
 use crate::hardware::memmap::ROM_ALIGN;
 use crate::section::{DataType, Section};
 
@@ -28,7 +27,7 @@ const DATA_TYPES: [DataType; 7] = [
 ];
 
 /// Write an XPM file with the given name, dimensions, and data type lookup function.
-fn write_xpm<F>(file: &mut File, name: &str, height: usize, get_dtype: F) -> Result<()>
+fn write_xpm<F>(file: &mut OutputFile, name: &str, height: usize, get_dtype: F) -> Result<()>
 where
     F: Fn(usize) -> DataType,
 {
@@ -57,6 +56,7 @@ where
     }
 
     writeln!(file, "}};")?;
+    file.flush()?;
     Ok(())
 }
 

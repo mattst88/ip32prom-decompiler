@@ -181,6 +181,7 @@ pub fn generate_linker_script(section: &Section, output_path: &Path) -> Result<(
     }
 
     writeln!(file, "}}")?;
+    file.flush()?;
 
     Ok(())
 }

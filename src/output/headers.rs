@@ -5,13 +5,12 @@
 //! the generated assembly code.
 
 use anyhow::Result;
-use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 
 use crate::annotations::BssNames;
 
-use super::util::create_output_file;
+use super::util::{OutputFile, create_output_file};
 
 use crate::hardware::constants::{
     ARCS_MAGIC, CTYPE_TOLOWER, ELF_MAGIC, EPOC_1970, GDA_MAGIC, HEXDIGIT_INVALID, RTSB_MAGIC,
@@ -153,12 +152,13 @@ pub fn generate_definitions_header(
     emit_bss_names(&mut file, bss_names)?;
 
     writeln!(file, "#endif /* _DEFINITIONS_H_ */")?;
+    file.flush()?;
 
     Ok(())
 }
 
 /// Emit ELF header constants
-fn emit_elf_constants(file: &mut File) -> Result<()> {
+fn emit_elf_constants(file: &mut OutputFile) -> Result<()> {
     writeln!(file, "/* ELF Header Constants */")?;
     emit_define!(file, "ELFCLASS32", 1)?;
     emit_define!(file, "ELFDATA2MSB", 2)?;
@@ -176,7 +176,7 @@ fn emit_elf_constants(file: &mut File) -> Result<()> {
 
 /// Emit memory segment definitions (KSEG0/1/2)
 #[rustfmt::skip]
-fn emit_memory_segments(file: &mut File) -> Result<()> {
+fn emit_memory_segments(file: &mut OutputFile) -> Result<()> {
     writeln!(file, "/* Memory Segments */")?;
     emit_define!(file, "KUSEG", "0x00000000")?;
     emit_define_hex!(file, KSEG0)?;
@@ -191,7 +191,7 @@ fn emit_memory_segments(file: &mut File) -> Result<()> {
 
 /// Emit low memory area definitions used by firmware
 #[rustfmt::skip]
-fn emit_low_memory_areas(file: &mut File) -> Result<()> {
+fn emit_low_memory_areas(file: &mut OutputFile) -> Result<()> {
     writeln!(file, "/* Low Memory Areas */")?;
     emit_define_hex!(file, ARCS_SPB, "ARCS System Parameter Block")?;
     writeln!(file)?;
@@ -267,7 +267,7 @@ fn emit_low_memory_areas(file: &mut File) -> Result<()> {
 }
 
 /// Emit SHDR constants and section types
-fn emit_shdr_constants(file: &mut File) -> Result<()> {
+fn emit_shdr_constants(file: &mut OutputFile) -> Result<()> {
     writeln!(file, "/* SHDR Constants */")?;
     emit_define!(file, SHDR_SIZE)?;
     emit_define!(file, SHDR_OFFSET_MAGIC)?;
@@ -293,7 +293,7 @@ fn emit_shdr_constants(file: &mut File) -> Result<()> {
 
 /// Emit magic number constants
 #[rustfmt::skip]
-fn emit_magic_constants(file: &mut File) -> Result<()> {
+fn emit_magic_constants(file: &mut OutputFile) -> Result<()> {
     writeln!(file, "/* Magic Numbers */")?;
     emit_define_hex!(file, ARCS_MAGIC, "\"ARCS\"")?;
     emit_define_hex!(file, ELF_MAGIC, "\"\\x7fELF\"")?;
@@ -330,7 +330,7 @@ fn emit_magic_constants(file: &mut File) -> Result<()> {
 }
 
 /// Emit time constants
-fn emit_time_constants(file: &mut File) -> Result<()> {
+fn emit_time_constants(file: &mut OutputFile) -> Result<()> {
     writeln!(file, "/* Time Constants */")?;
     emit_define!(file, SECONDS_IN_1_DAY)?;
     emit_define!(file, SECONDS_IN_365_DAYS)?;
@@ -342,7 +342,7 @@ fn emit_time_constants(file: &mut File) -> Result<()> {
 
 /// Emit TLB constants
 #[rustfmt::skip]
-fn emit_tlb_constants(file: &mut File) -> Result<()> {
+fn emit_tlb_constants(file: &mut OutputFile) -> Result<()> {
     writeln!(file, "/* TLB Constants */")?;
     emit_define!(file, "PAGE_SIZE", 4096)?;
     emit_define!(file, "PAGE_SHIFT", 12)?;
@@ -355,7 +355,7 @@ fn emit_tlb_constants(file: &mut File) -> Result<()> {
 }
 
 /// Emit GPR register definitions
-fn emit_gpr_definitions(file: &mut File) -> Result<()> {
+fn emit_gpr_definitions(file: &mut OutputFile) -> Result<()> {
     writeln!(file, "/* General Purpose Registers */")?;
     emit_register_defines(
         file,
@@ -367,7 +367,7 @@ fn emit_gpr_definitions(file: &mut File) -> Result<()> {
 
 /// Emit CP0 register definitions
 #[rustfmt::skip]
-fn emit_cp0_definitions(file: &mut File) -> Result<()> {
+fn emit_cp0_definitions(file: &mut OutputFile) -> Result<()> {
     // https://en.wikichip.org/wiki/mips/coprocessor_0
     writeln!(file, "/* CP0 (System Control Coprocessor) Registers */")?;
     emit_register_defines(
@@ -489,7 +489,7 @@ fn emit_cp0_definitions(file: &mut File) -> Result<()> {
 }
 
 /// Emit CP1 (FPU) control register definitions
-fn emit_cp1_definitions(file: &mut File) -> Result<()> {
+fn emit_cp1_definitions(file: &mut OutputFile) -> Result<()> {
     // Only emit the CP1 control registers that are actually used
     writeln!(file, "/* CP1 (FPU) Control Registers */")?;
     emit_define!(file, "CP1_FEIR", 30)?;
@@ -517,7 +517,7 @@ const DEFINE_PREFIX_LEN: usize = 8;
 
 /// Emit a #define statement with aligned value and optional comment.
 fn emit_define_fn<V: std::fmt::Display>(
-    file: &mut File,
+    file: &mut OutputFile,
     name: &str,
     value: V,
     comment: Option<&str>,
@@ -533,7 +533,7 @@ fn emit_define_fn<V: std::fmt::Display>(
 /// Emit #define statements for register names with numeric values.
 /// Takes an iterator of (name, number) pairs.
 fn emit_register_defines<'a>(
-    file: &mut File,
+    file: &mut OutputFile,
     registers: impl Iterator<Item = (&'a str, usize)>,
 ) -> Result<()> {
     for (name, num) in registers {
@@ -543,7 +543,7 @@ fn emit_register_defines<'a>(
 }
 
 /// Emit cache operation constants
-fn emit_cache_ops(file: &mut File) -> Result<()> {
+fn emit_cache_ops(file: &mut OutputFile) -> Result<()> {
     writeln!(file, "/* Cache Operation Constants */")?;
     for (i, name) in CACHE_TYPE_NAMES.iter().enumerate() {
         emit_define_fn(file, name, format_args!("0x{:02x}", i), None)?;
@@ -560,7 +560,7 @@ fn emit_cache_ops(file: &mut File) -> Result<()> {
 
 /// Emit IP32 device address definitions
 #[rustfmt::skip]
-fn emit_ip32_definitions(file: &mut File, sys_consts: &SystemConstants) -> Result<()> {
+fn emit_ip32_definitions(file: &mut OutputFile, sys_consts: &SystemConstants) -> Result<()> {
     writeln!(file, "/* IP32 Physical Addresses */")?;
     emit_define_hex!(file, PHYS_BASE_CRIME)?;
     emit_define_hex!(file, PHYS_BASE_RENDER)?;
@@ -679,7 +679,7 @@ fn emit_ip32_definitions(file: &mut File, sys_consts: &SystemConstants) -> Resul
 /// `hex_width` controls the minimum hex digit width (e.g., 2 for `0x0a`, 4 for `0x000a`).
 /// `skip_parameterized` skips entries containing `(` (parameterized macros).
 fn emit_device_registers(
-    file: &mut File,
+    file: &mut OutputFile,
     sys_consts: &SystemConstants,
     base: u32,
     hex_width: usize,
@@ -707,7 +707,7 @@ fn emit_device_registers(
 }
 
 /// Emit CRIME memory controller definitions
-fn emit_crime_definitions(file: &mut File, sys_consts: &SystemConstants) -> Result<()> {
+fn emit_crime_definitions(file: &mut OutputFile, sys_consts: &SystemConstants) -> Result<()> {
     // crime.pdf, page 113, Register Map
     writeln!(file, "/* CRIME Registers */")?;
     emit_device_registers(file, sys_consts, BASE_CRIME, 4, false)?;
@@ -735,7 +735,7 @@ fn emit_crime_definitions(file: &mut File, sys_consts: &SystemConstants) -> Resu
 
 /// Emit RTC register definitions
 #[rustfmt::skip]
-fn emit_rtc_definitions(file: &mut File, sys_consts: &SystemConstants) -> Result<()> {
+fn emit_rtc_definitions(file: &mut OutputFile, sys_consts: &SystemConstants) -> Result<()> {
     writeln!(file, "/* RTC Register Definitions */")?;
     emit_define!(file, "RTC_REG(x)", "((x) << 8)")?;
     writeln!(file)?;
@@ -760,7 +760,7 @@ fn emit_rtc_definitions(file: &mut File, sys_consts: &SystemConstants) -> Result
 
 /// Emit BSS variable name definitions.
 /// Maps symbolic names to numeric offsets from BSS_BASE.
-fn emit_bss_names(file: &mut File, bss_names: &BssNames) -> Result<()> {
+fn emit_bss_names(file: &mut OutputFile, bss_names: &BssNames) -> Result<()> {
     if bss_names.is_empty() {
         return Ok(());
     }
@@ -987,5 +987,6 @@ end = .
 pub fn generate_macros_header(output_path: &Path) -> Result<()> {
     let mut file = create_output_file(output_path, "macros header")?;
     write!(file, "{}", MACROS_TEMPLATE)?;
+    file.flush()?;
     Ok(())
 }
