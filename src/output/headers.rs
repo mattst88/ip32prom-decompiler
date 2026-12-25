@@ -990,8 +990,6 @@ fn emit_bss_names(file: &mut OutputFile, bss_names: &BssNames) -> Result<()> {
 /// checksum placeholders, and string padding.
 const MACROS_TEMPLATE: &str = r#"/* Auto-generated assembly macros */
 
-.altmacro
-
 /*
  * Macros for constructing 32-bit addresses from lui + addiu/load/store patterns.
  * Use HI and LO when the low bits come from ADDIU or load/store displacement
@@ -1172,15 +1170,16 @@ subsection_\addr\()_end = .
  * The padding fills from the end of the string to the next multiple of pad_to.
  * Use pad_to=4 for code sections (4-byte alignment).
  * Use pad_to=1 for data sections (no padding).
+ *
+ * The string is a vararg because that keeps its quotes. \@ is the number of
+ * macros executed so far, which makes the labels unique.
  */
-.macro string pad_to, str
-LOCAL start
-LOCAL end
-start = .
+.macro string pad_to, str:vararg
+.Lstring_start\@ = .
 .ascii \str
-end = .
+.Lstring_end\@ = .
 /* Always emit at least 1 byte (NUL terminator), plus padding to pad_to */
-.fill (\pad_to - ((end - start) & (\pad_to - 1))), 1, 0
+.fill (\pad_to - ((.Lstring_end\@ - .Lstring_start\@) & (\pad_to - 1))), 1, 0
 .endm
 "#;
 

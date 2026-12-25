@@ -25,12 +25,10 @@ pub fn is_string_char(b: u8) -> bool {
 }
 
 /// Escape a string for assembly output.
-/// If `escape_altmacro` is true, escapes '!' as '!!' for .altmacro compatibility.
-pub fn escape_string(data: &[u8], escape_altmacro: bool) -> String {
+pub fn escape_string(data: &[u8]) -> String {
     let mut result = String::with_capacity(data.len() * 2);
     for &b in data {
         match b {
-            b'!' if escape_altmacro => result.push_str("!!"),
             b'\r' => result.push_str("\\r"),
             b'\n' => result.push_str("\\n"),
             b'\x0c' => result.push_str("\\f"),
@@ -153,7 +151,7 @@ pub fn discover_strings(section: &mut Section) {
         }
 
         // Extract and escape the string content (without NUL)
-        let escaped = escape_string(&section.data[i..j], true);
+        let escaped = escape_string(&section.data[i..j]);
 
         // Mark data types for this string
         if is_env_section {

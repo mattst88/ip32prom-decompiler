@@ -376,7 +376,7 @@ fn emit_string(
                     // Emit content bytes as .ascii
                     let end = (*label_offset).min(content_end_offset);
                     let bytes = &ctx.section.data[current_offset..end];
-                    let escaped = escape_string(bytes, false);
+                    let escaped = escape_string(bytes);
                     w.ascii(&escaped)?;
                     current_offset = end;
                 }
@@ -394,7 +394,7 @@ fn emit_string(
         // Emit remaining content if any
         if current_offset < content_end_offset {
             let bytes = &ctx.section.data[current_offset..content_end_offset];
-            let escaped = escape_string(bytes, false);
+            let escaped = escape_string(bytes);
             w.ascii(&escaped)?;
             current_offset = content_end_offset;
         }
