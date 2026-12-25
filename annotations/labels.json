@@ -257,7 +257,6 @@
 { "0x81046cf4": "strdup" },
 { "0x81046d3c": "strstr" },
 { "0x810471f8": "skip_whitespace" },
-{ "0x810472b0": "nop_0x810472b0" },
 { "0x810472d0": "strncmp" },
 { "0x8104735c": "strncpy" },
 { "0x810473d4": "strncat" },
