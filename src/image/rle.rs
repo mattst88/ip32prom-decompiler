@@ -5,10 +5,10 @@
 //! and the runs then alternate between foreground and background. Rows are
 //! stored from the bottom up.
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use std::fmt::Write;
 
-use super::xpm::{IndexedImage, PaletteEntry};
+use super::xpm::IndexedImage;
 
 const SYMBOLS: [&str; 2] = ["background", "foreground"];
 
@@ -68,46 +68,14 @@ impl RleImage {
     }
 
     pub fn to_image(&self) -> IndexedImage {
-        IndexedImage {
-            width: self.width,
-            height: self.height,
-            palette: SYMBOLS
-                .iter()
-                .zip(["#606070", "#f0f0f0"])
-                .map(|(symbol, color)| PaletteEntry {
-                    symbol: symbol.to_string(),
-                    color: color.to_string(),
-                })
-                .collect(),
-            pixels: self
-                .rows
-                .iter()
-                .rev()
-                .flatten()
-                .map(|&pixel| pixel as usize)
-                .collect(),
-        }
+        IndexedImage::from_bits(self.width, &self.rows, SYMBOLS, ["#606070", "#f0f0f0"])
     }
 
     pub fn from_image(image: &IndexedImage) -> Result<Self> {
-        let foreground = image
-            .palette
-            .iter()
-            .map(|entry| match entry.symbol.as_str() {
-                "background" => Ok(false),
-                "foreground" => Ok(true),
-                symbol => bail!("Palette entry {:?} is not one of {:?}", symbol, SYMBOLS),
-            })
-            .collect::<Result<Vec<bool>>>()?;
         Ok(RleImage {
             width: image.width,
             height: image.height,
-            rows: image
-                .pixels
-                .chunks(image.width)
-                .rev()
-                .map(|row| row.iter().map(|&pixel| foreground[pixel]).collect())
-                .collect(),
+            rows: image.to_bits(SYMBOLS)?,
         })
     }
 

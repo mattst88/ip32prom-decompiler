@@ -227,6 +227,12 @@ pub enum ImageAnnotation {
         width: usize,
         height: usize,
     },
+    /// Uncompressed single-color bitmap. The address is that of its data.
+    Bitmap {
+        name: String,
+        width: usize,
+        height: usize,
+    },
     /// Bitmap font. The address is that of its glyph table. The encodings are
     /// the codes of its characters, like "32-126,161".
     Font { name: String, encodings: String },

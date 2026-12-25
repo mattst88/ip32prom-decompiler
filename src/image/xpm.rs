@@ -29,6 +29,55 @@ pub struct IndexedImage {
 }
 
 impl IndexedImage {
+    /// Make a two-color image from rows of bits, stored from the bottom up.
+    pub fn from_bits(
+        width: usize,
+        rows: &[Vec<bool>],
+        symbols: [&str; 2],
+        colors: [&str; 2],
+    ) -> Self {
+        IndexedImage {
+            width,
+            height: rows.len(),
+            palette: symbols
+                .iter()
+                .zip(colors)
+                .map(|(symbol, color)| PaletteEntry {
+                    symbol: symbol.to_string(),
+                    color: color.to_string(),
+                })
+                .collect(),
+            pixels: rows.iter().rev().flatten().map(|&bit| bit.into()).collect(),
+        }
+    }
+
+    /// Get the rows of a two-color image as bits, from the bottom up. The
+    /// symbols are those of a clear and a set bit.
+    pub fn to_bits(&self, symbols: [&str; 2]) -> Result<Vec<Vec<bool>>> {
+        let bits = self
+            .palette
+            .iter()
+            .map(|entry| {
+                symbols
+                    .iter()
+                    .position(|symbol| *symbol == entry.symbol)
+                    .map(|bit| bit == 1)
+                    .with_context(|| {
+                        format!(
+                            "Palette entry {:?} is not one of {:?}",
+                            entry.symbol, symbols
+                        )
+                    })
+            })
+            .collect::<Result<Vec<bool>>>()?;
+        Ok(self
+            .pixels
+            .chunks(self.width)
+            .rev()
+            .map(|row| row.iter().map(|&pixel| bits[pixel]).collect())
+            .collect())
+    }
+
     /// Format the image as an XPM file.
     pub fn to_xpm(&self, name: &str) -> Result<String> {
         let chars: Vec<char> = PIXEL_CHARS.chars().collect();

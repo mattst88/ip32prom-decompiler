@@ -1194,6 +1194,13 @@ subsection_\addr\()_end = .
 	.fill \size - \name\()_SIZE, 1, 0
 .endif
 .endm
+
+/* Check the dimensions of a bitmap, which are also in the data that uses it. */
+.macro bitmap_dimensions name, width, height
+.if (\name\()_WIDTH != \width) || (\name\()_HEIGHT != \height)
+	.error "bitmap \name is not \width x \height pixels"
+.endif
+.endm
 "#;
 
 /// Generate the macros.inc file with SHDR assembly macros

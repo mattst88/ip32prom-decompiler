@@ -351,7 +351,13 @@ fn emit_image(
         prefix,
         image.fields - image.start
     ))?;
-    if matches!(image.format, ImageFormat::Font(_)) {
+    if let Some((width, height)) = image.fixed_dimensions {
+        w.raw(&format!(
+            "\tbitmap_dimensions {}, {}, {}",
+            prefix, width, height
+        ))?;
+    }
+    if matches!(image.format, ImageFormat::Bitmap | ImageFormat::Font(_)) {
         w.blank_line()?;
         return Ok(image.end);
     }

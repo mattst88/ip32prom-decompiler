@@ -7,11 +7,13 @@
 use anyhow::Result;
 use std::fmt::{self, Write};
 
+pub mod bitmap;
 pub mod font;
 pub mod icon;
 pub mod rle;
 pub mod xpm;
 
+pub use bitmap::Bitmap;
 pub use font::{Encodings, Font};
 pub use icon::{ICON_HEADER_SIZE, Icon};
 pub use rle::RleImage;
@@ -24,6 +26,8 @@ pub enum ImageFormat {
     Icon,
     /// Run-length encoded, two colors
     Rle,
+    /// Uncompressed, single-color
+    Bitmap,
     /// Bitmap font with the given characters
     Font(Encodings),
 }
@@ -32,7 +36,7 @@ impl ImageFormat {
     /// Extension of the files that this format is extracted to
     pub fn extension(&self) -> &'static str {
         match self {
-            ImageFormat::Icon | ImageFormat::Rle => "xpm",
+            ImageFormat::Icon | ImageFormat::Rle | ImageFormat::Bitmap => "xpm",
             ImageFormat::Font(_) => "bdf",
         }
     }
@@ -44,6 +48,7 @@ impl fmt::Display for ImageFormat {
         match self {
             ImageFormat::Icon => f.write_str("--format icon"),
             ImageFormat::Rle => f.write_str("--format rle"),
+            ImageFormat::Bitmap => f.write_str("--format bitmap"),
             ImageFormat::Font(encodings) => write!(f, "--format font --encodings {}", encodings),
         }
     }
@@ -55,6 +60,7 @@ pub fn encode(text: &str, format: &ImageFormat, base: u32) -> Result<Vec<u8>> {
     Ok(match format {
         ImageFormat::Icon => Icon::from_image(&IndexedImage::from_xpm(text)?)?.encode(base),
         ImageFormat::Rle => RleImage::from_image(&IndexedImage::from_xpm(text)?)?.encode(),
+        ImageFormat::Bitmap => Bitmap::from_image(&IndexedImage::from_xpm(text)?)?.encode(),
         ImageFormat::Font(encodings) => Font::from_bdf(text, encodings)?.encode()?,
     })
 }
@@ -84,6 +90,7 @@ pub fn to_assembly(text: &str, format: &ImageFormat, name: &str) -> Result<Strin
     let data = match format {
         ImageFormat::Icon => Icon::from_image(&image()?)?.to_assembly(name)?,
         ImageFormat::Rle => RleImage::from_image(&image()?)?.to_assembly()?,
+        ImageFormat::Bitmap => Bitmap::from_image(&image()?)?.to_assembly()?,
         ImageFormat::Font(encodings) => Font::from_bdf(text, encodings)?.to_assembly(name)?,
     };
     out.push_str(&data);

@@ -2,7 +2,7 @@
 //! Converts an image or font extracted by the decompiler to assembly
 //!
 //! Usage:
-//!   ip32prom-image --format <icon|rle> <name>.xpm -o <name>.inc
+//!   ip32prom-image --format <icon|rle|bitmap> <name>.xpm -o <name>.inc
 //!   ip32prom-image --format font --encodings <codes> <name>.bdf -o <name>.inc
 
 use anyhow::{Context, Result};
@@ -17,6 +17,8 @@ enum Format {
     Icon,
     /// XPM image stored as run lengths, with two colors
     Rle,
+    /// XPM image stored as an uncompressed bitmap, with one color
+    Bitmap,
     /// BDF font
     Font,
 }
@@ -54,6 +56,7 @@ fn main() -> Result<()> {
     let format = match args.format {
         Format::Icon => ImageFormat::Icon,
         Format::Rle => ImageFormat::Rle,
+        Format::Bitmap => ImageFormat::Bitmap,
         Format::Font => ImageFormat::Font(args.encodings.context("No encodings")?),
     };
     let assembly = convert(&args.image, &format)

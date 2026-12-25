@@ -5,7 +5,7 @@ use anyhow::{Context, Result, ensure};
 
 use super::{DataType, Section};
 use crate::annotations::{ImageAnnotation, Images, Labels};
-use crate::image::{self, Font, ICON_HEADER_SIZE, Icon, ImageFormat, RleImage};
+use crate::image::{self, Bitmap, Font, ICON_HEADER_SIZE, Icon, ImageFormat, RleImage};
 use crate::output::util::read_word;
 
 /// Size of the width and height that follow a run-length encoded image
@@ -13,14 +13,16 @@ const RLE_DIMENSIONS_SIZE: usize = 8;
 
 /// An image or font found in a section. The data that is generated from the
 /// extracted file is followed by fields that describe it: the header of an
-/// icon, or the width and height of a run-length encoded image. A font has no
-/// such fields.
+/// icon, or the width and height of a run-length encoded image. Bitmaps and
+/// fonts have no such fields.
 #[derive(Debug, Clone)]
 pub struct SectionImage {
     pub name: String,
     pub format: ImageFormat,
     /// Contents of the extracted file
     pub text: String,
+    /// Width and height, if the image can't be replaced by one of another size
+    pub fixed_dimensions: Option<(usize, usize)>,
     /// Offset of the image data
     pub start: usize,
     /// Offset of the glyph table of a font, which is part of the image data
@@ -41,6 +43,7 @@ impl SectionImage {
                 (self.fields, format!("{}_width", self.name)),
                 (self.fields + 4, format!("{}_height", self.name)),
             ],
+            ImageFormat::Bitmap => vec![(self.start, self.name.clone())],
             ImageFormat::Font(_) => std::iter::once((self.start, format!("{}_bitmaps", self.name)))
                 .chain(self.glyphs.map(|o| (o, format!("{}_glyphs", self.name))))
                 .collect(),
@@ -87,6 +90,7 @@ impl Section {
                     name: name.clone(),
                     format: ImageFormat::Icon,
                     text: icon.to_image()?.to_xpm(name)?,
+                    fixed_dimensions: None,
                     start,
                     glyphs: None,
                     fields: offset,
@@ -113,9 +117,29 @@ impl Section {
                     name: name.clone(),
                     format: ImageFormat::Rle,
                     text: rle.to_image().to_xpm(name)?,
+                    fixed_dimensions: None,
                     start: offset,
                     glyphs: None,
                     fields,
+                    end,
+                }
+            }
+            ImageAnnotation::Bitmap {
+                name,
+                width,
+                height,
+            } => {
+                let bitmap = Bitmap::decode(&self.data[offset..], *width, *height)?;
+                let end = offset + bitmap.encode().len();
+                ensure!(end <= self.data.len(), "Bitmap data is too short");
+                SectionImage {
+                    name: name.clone(),
+                    format: ImageFormat::Bitmap,
+                    text: bitmap.to_image().to_xpm(name)?,
+                    fixed_dimensions: Some((*width, *height)),
+                    start: offset,
+                    glyphs: None,
+                    fields: end,
                     end,
                 }
             }
@@ -127,6 +151,7 @@ impl Section {
                     name: name.clone(),
                     text: font.to_bdf(name)?,
                     format: ImageFormat::Font(encodings),
+                    fixed_dimensions: None,
                     start,
                     glyphs: Some(offset),
                     fields: end,

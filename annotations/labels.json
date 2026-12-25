@@ -267,6 +267,7 @@
 { "0x81049e5c": "cpu_init_jump_table" },
 { "0x81058840": "firmware_vector" },
 { "0x810588cc": "private_vector" },
+{ "0x8105d054": "keycap_glyphs" },
 { "0x8105f200": "ctype_table" },
 { "0xa0004820": "delay_2" },
 { "0xa0004864": "debug_uart_present_2" },
