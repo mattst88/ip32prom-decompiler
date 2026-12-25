@@ -317,7 +317,7 @@ The files `output/sounds/tune_<N>.txt` are part of the source of the PROM image.
 The Adaptec AIC-7880 SCSI controller has a small processor, the sequencer, whose program the driver loads from `aic7880_sequencer` in `firmware.S`. It isn't the program from the Linux and FreeBSD drivers, but the instruction set is the same.
 
 - The `seq_*` macros in `macros.inc` assemble the instructions. The syntax is based on that of `aicasm`, the assembler in those drivers.
-- The registers and their bits have the names from `aic7xxx.reg` in those drivers, with the prefix `AIC_`. The layout of the scratch RAM (`AIC_SCRATCH`) and the sequencer control blocks (`AIC_SCB`) is specific to this program, so those are only numbered.
+- The registers and their bits have the names from `aic7xxx.reg` in those drivers, with the prefix `AIC_`. The layout of the scratch RAM and of the sequencer control blocks (`AIC_SCB_*`) is specific to this program, so those names are from how it and the driver use them.
 - The program can't have more than its original 424 instructions. The build fails if it does.
 - The driver starts the program at the jumps at its beginning, so they must stay in place.
 

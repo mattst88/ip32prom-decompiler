@@ -43,6 +43,12 @@ pub struct Register {
     pub comment: &'static str,
 }
 
+impl Register {
+    fn contains(&self, addr: u8) -> bool {
+        (self.addr..self.addr + self.size).contains(&addr)
+    }
+}
+
 const NO_BITS: [&str; 8] = [""; 8];
 
 const fn register(addr: u8, size: u8, name: &'static str, bits: [&'static str; 8]) -> Register {
@@ -55,8 +61,17 @@ const fn register(addr: u8, size: u8, name: &'static str, bits: [&'static str; 8
     }
 }
 
+const fn variable(addr: u8, size: u8, name: &'static str, comment: &'static str) -> Register {
+    Register {
+        addr,
+        size,
+        name,
+        bits: NO_BITS,
+        comment,
+    }
+}
+
 /// Where reads and writes have different names, the read one is first.
-/// The layout of the scratch RAM and the SCB is up to the program.
 #[rustfmt::skip]
 pub const REGISTERS: &[Register] = &[
     register(0x00, 1, "SCSISEQ", ["TEMODE", "ENSELO", "ENSELI", "ENRSELI", "ENAUTOATNO", "ENAUTOATNI", "ENAUTOATNP", "SCSIRSTO"]),
@@ -76,7 +91,6 @@ pub const REGISTERS: &[Register] = &[
     register(SCSIBUSL, 1, "SCSIBUSL", NO_BITS),
     register(0x14, 4, "SHADDR", NO_BITS),
     register(0x19, 1, "SELID", ["", "", "", "", "ONEBIT", "", "", ""]),
-    register(0x20, 64, "SCRATCH", NO_BITS),
     register(ACCUM, 1, "ACCUM", NO_BITS),
     register(SINDEX, 1, "SINDEX", NO_BITS),
     register(DINDEX, 1, "DINDEX", NO_BITS),
@@ -96,6 +110,104 @@ pub const REGISTERS: &[Register] = &[
     register(0x9b, 1, "QINFIFO", NO_BITS),
     register(0x9c, 1, "QINCNT", NO_BITS),
     register(0xa0, 32, "SCB", NO_BITS),
+];
+
+/// Layout of the scratch RAM and the SCB. Unlike the registers, this is specific to
+/// the program in the firmware. The names are from how it and its driver (the Ph_*
+/// functions) use them. The driver sees the bytes of each word in reverse order.
+pub const VARIABLES: &[Register] = &[
+    variable(0x20, 16, "TARGET_SCSIRATE", "SCSIRATE for each target"),
+    variable(0x30, 2, "FAST20_TARGETS", "bit mask of targets"),
+    variable(0x32, 2, "NO_DISCONNECT_TARGETS", "bit mask of targets"),
+    variable(0x34, 1, "SG_COUNT", "0 if this is the last S/G element"),
+    variable(0x35, 4, "SG_PTR", "next S/G element"),
+    variable(0x39, 1, "TEMP1", "also the count for DMA"),
+    variable(0x3a, 1, "SELECTING_SCB", "SCB being selected"),
+    variable(0x3b, 1, "CURRENT_SCB", "0xff if none"),
+    variable(
+        0x3c,
+        1,
+        "TEMP2",
+        "also the status or message for the driver",
+    ),
+    variable(0x3d, 4, "SCB_ARRAY_PTR", "array of addresses of SCBs"),
+    variable(
+        0x46,
+        16,
+        "WAITING_SCBS",
+        "untagged SCB waiting for each target",
+    ),
+    variable(0x56, 4, "DONE_QUEUE_PTR", "queue of completed SCB numbers"),
+    variable(0xa0, 1, "SCB_TARGET_LUN", "target << 4 | LUN"),
+    Register {
+        addr: 0xa1,
+        size: 1,
+        name: "SCB_CONTROL",
+        bits: [
+            "SCB_SENSE",
+            "SCB_DISCONNECT",
+            "SCB_TAGGED",
+            "SCB_LAST_SG",
+            "SCB_ABORT",
+            "",
+            "",
+            "",
+        ],
+        comment: "bits 1-0 are the type of tag",
+    },
+    variable(0xa2, 1, "SCB_CDB_LENGTH", ""),
+    variable(0xa3, 1, "SCB_SG_COUNT", "copied to SG_COUNT"),
+    variable(0xa4, 4, "SCB_SG_PTR", "S/G list"),
+    variable(0xa8, 4, "SCB_CDB_PTR", ""),
+    Register {
+        addr: 0xad,
+        size: 1,
+        name: "SCB_STATE",
+        bits: ["", "", "", "", "SCB_ABORTED", "", "", ""],
+        comment: "",
+    },
+    variable(0xb0, 4, "SCB_RESIDUAL", "bytes not transferred"),
+    variable(
+        0xb7,
+        1,
+        "SCB_IN_DATA",
+        "1 if a message interrupted the data phase",
+    ),
+    variable(0xb8, 4, "SCB_SAVED_HADDR", ""),
+    variable(0xbc, 3, "SCB_SAVED_HCNT", ""),
+    variable(
+        0xbf,
+        1,
+        "SCB_ACTIVE",
+        "untagged SCB active on the target with this SCB's number",
+    ),
+];
+
+/// Values that annotations in operands.json use: name, value, and comment
+pub const CONSTANTS: &[(&str, &str, &str)] = &[
+    (
+        "SCB_SAVED_SG_PTR(n)",
+        "AIC_SCB(0x13+(n))",
+        "shares a byte with SCB_RESIDUAL",
+    ),
+    (
+        "SCB_ABORT_MSG",
+        "AIC_SCB(0x04)",
+        "instead of SCB_SG_PTR if SCB_ABORT is set",
+    ),
+    (
+        "NEED_NEGO",
+        "0x8f",
+        "in TARGET_SCSIRATE, if transfers must be negotiated",
+    ),
+    ("WAITING_NONE", "0x7f", "in WAITING_SCBS"),
+    (
+        "WAITING_READY",
+        "0x80",
+        "in WAITING_SCBS, if the target is free",
+    ),
+    ("MSG_ABORT", "0x06", ""),
+    ("MSG_ABORT_TAG", "0x0d", ""),
 ];
 
 /// Other values, which `format_immediate()` uses depending on the register
@@ -208,7 +320,14 @@ impl Instruction {
                 } else {
                     "seq_adc"
                 };
-                format!("{}\t{}, {}, {}{}", name, dst, src, hex(immediate), ret)
+                // Adding the start of an array to an index
+                let is_array = find_variable(immediate).is_some_and(|var| var.addr == immediate);
+                let imm = if is_array && matches!(destination, SINDEX | DINDEX) {
+                    format_address(immediate)
+                } else {
+                    hex(immediate)
+                };
+                format!("{}\t{}, {}, {}{}", name, dst, src, imm, ret)
             }
             // The immediate is the count to rotate left by in bits 2-0, whether it is a
             // right shift in bit 3, and the number of bits to clear in bits 6-4
@@ -285,13 +404,17 @@ fn format_address(value: u8) -> String {
     }
 }
 
-/// Find the register at an address. There are two if reads and writes differ.
+fn find_variable(addr: u8) -> Option<&'static Register> {
+    VARIABLES.iter().find(|var| var.contains(addr))
+}
+
+/// Find the variable or register at an address. There are two registers if reads and
+/// writes differ.
 fn find_register(addr: u8, write: bool) -> Option<&'static Register> {
-    let mut found = REGISTERS
-        .iter()
-        .filter(|reg| (reg.addr..reg.addr + reg.size).contains(&addr));
+    let mut found = REGISTERS.iter().filter(|reg| reg.contains(addr));
     let first = found.next();
-    if write { found.next().or(first) } else { first }
+    let register = if write { found.next().or(first) } else { first };
+    find_variable(addr).or(register)
 }
 
 fn bit_names(addr: u8, write: bool) -> Option<&'static [&'static str; 8]> {
@@ -357,7 +480,7 @@ mod tests {
         assert_eq!(format(0x006a_9302), "seq_clr\t\tAIC_DFCNTRL");
         assert_eq!(
             format(0x466a_6500),
-            "seq_mvi\t\tAIC_SINDEX, AIC_SCRATCH(0x26)"
+            "seq_mvi\t\tAIC_SINDEX, AIC_WAITING_SCBS(0x00)"
         );
         assert_eq!(
             format(0x0014_8806),
@@ -372,6 +495,22 @@ mod tests {
     }
 
     #[test]
+    fn test_variables() {
+        assert_eq!(
+            format(0x08a1_4b1a),
+            "seq_test_jnz\tAIC_SCB_CONTROL, AIC_SCB_ABORT, L0x04b"
+        );
+        assert_eq!(
+            format(0x4666_6607),
+            "seq_add\t\tAIC_DINDEX, AIC_DINDEX, AIC_WAITING_SCBS(0x00), ret"
+        );
+        assert_eq!(
+            format(0xff65_6506),
+            "seq_add\t\tAIC_SINDEX, AIC_SINDEX, 0xff"
+        );
+    }
+
+    #[test]
     fn test_branch() {
         assert_eq!(format(0x0065_0710), "seq_jmp\t\tL0x007");
         assert_eq!(
@@ -382,7 +521,10 @@ mod tests {
             format(0xa064_6c19),
             "seq_cmp_jne\tAIC_ACCUM, AIC_P_MESGOUT, L0x16c"
         );
-        assert_eq!(format(0xa46a_4717), "seq_mvi_call\tAIC_SCB(0x04), L0x147");
+        assert_eq!(
+            format(0xa46a_4717),
+            "seq_mvi_call\tAIC_SCB_SG_PTR(0x00), L0x147"
+        );
         assert_eq!(format(0x0090_9717), "seq_mov_call\tAIC_SCBPTR, L0x197");
     }
 

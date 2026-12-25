@@ -972,6 +972,14 @@ fn emit_sequencer_definitions(file: &mut OutputFile) -> Result<()> {
     }
     writeln!(file, "#define AIC_NOT(bits)\t(~(bits)&0xff)")?;
     writeln!(file)?;
+
+    writeln!(file, "/* Variables of the program in the firmware */")?;
+    emit_sequencer_registers(file, sequencer::VARIABLES)?;
+    for (name, value, comment) in sequencer::CONSTANTS {
+        let comment = Some(*comment).filter(|comment| !comment.is_empty());
+        emit_define_fn(file, &format!("AIC_{}", name), value, comment)?;
+    }
+    writeln!(file)?;
     Ok(())
 }
 

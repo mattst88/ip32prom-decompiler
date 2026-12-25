@@ -379,6 +379,7 @@ fn emit_sequencer(
                         .cloned()
                         .expect("label of branch target")
                 });
+                let formatted = ctx.operands.apply_and_remove(addr, &formatted);
                 w.instruction(&formatted, false, comment.as_deref())?;
             }
             None => w.word_fallback(
