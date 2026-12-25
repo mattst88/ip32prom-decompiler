@@ -1,26 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Extraction of annotated images from firmware sections.
+//! Extraction of annotated images and fonts from firmware sections.
 
 use anyhow::{Context, Result, ensure};
 
 use super::{DataType, Section};
 use crate::annotations::{ImageAnnotation, Images, Labels};
-use crate::image::{self, ICON_HEADER_SIZE, Icon, ImageFormat, IndexedImage, RleImage};
+use crate::image::{self, Font, ICON_HEADER_SIZE, Icon, ImageFormat, RleImage};
 use crate::output::util::read_word;
 
 /// Size of the width and height that follow a run-length encoded image
 const RLE_DIMENSIONS_SIZE: usize = 8;
 
-/// An image found in a section. The data that is generated from the XPM file is
-/// followed by fields that describe it: the header of an icon, or the width and
-/// height of a run-length encoded image.
+/// An image or font found in a section. The data that is generated from the
+/// extracted file is followed by fields that describe it: the header of an
+/// icon, or the width and height of a run-length encoded image. A font has no
+/// such fields.
 #[derive(Debug, Clone)]
 pub struct SectionImage {
     pub name: String,
     pub format: ImageFormat,
-    pub image: IndexedImage,
+    /// Contents of the extracted file
+    pub text: String,
     /// Offset of the image data
     pub start: usize,
+    /// Offset of the glyph table of a font, which is part of the image data
+    pub glyphs: Option<usize>,
     /// Offset of the fields that follow the image data
     pub fields: usize,
     /// End offset of the fields (exclusive)
@@ -30,13 +34,16 @@ pub struct SectionImage {
 impl SectionImage {
     /// Labels that the image defines in the section, by offset
     pub fn labels(&self) -> Vec<(usize, String)> {
-        match self.format {
+        match &self.format {
             ImageFormat::Icon => vec![(self.fields, format!("{}_icon", self.name))],
             ImageFormat::Rle => vec![
                 (self.start, self.name.clone()),
                 (self.fields, format!("{}_width", self.name)),
                 (self.fields + 4, format!("{}_height", self.name)),
             ],
+            ImageFormat::Font(_) => std::iter::once((self.start, format!("{}_bitmaps", self.name)))
+                .chain(self.glyphs.map(|o| (o, format!("{}_glyphs", self.name))))
+                .collect(),
         }
     }
 }
@@ -79,8 +86,9 @@ impl Section {
                 SectionImage {
                     name: name.clone(),
                     format: ImageFormat::Icon,
-                    image: icon.to_image()?,
+                    text: icon.to_image()?.to_xpm(name)?,
                     start,
+                    glyphs: None,
                     fields: offset,
                     end: offset + ICON_HEADER_SIZE,
                 }
@@ -104,9 +112,24 @@ impl Section {
                 SectionImage {
                     name: name.clone(),
                     format: ImageFormat::Rle,
-                    image: rle.to_image(),
+                    text: rle.to_image().to_xpm(name)?,
                     start: offset,
+                    glyphs: None,
                     fields,
+                    end,
+                }
+            }
+            ImageAnnotation::Font { name, encodings } => {
+                let encodings = encodings.parse()?;
+                let (font, start) = Font::decode(&self.data, offset, &encodings)?;
+                let end = start + font.encode()?.len();
+                SectionImage {
+                    name: name.clone(),
+                    text: font.to_bdf(name)?,
+                    format: ImageFormat::Font(encodings),
+                    start,
+                    glyphs: Some(offset),
+                    fields: end,
                     end,
                 }
             }
@@ -128,7 +151,7 @@ impl Section {
         );
 
         // The rebuilt firmware is only identical if nothing was lost
-        let encoded = image::encode(&image.image, image.format, self.offset_to_addr(image.start))?;
+        let encoded = image::encode(&image.text, &image.format, self.offset_to_addr(image.start))?;
         ensure!(
             encoded == self.data[image.start..image.fields],
             "Encoding the extracted image does not reproduce the original data"

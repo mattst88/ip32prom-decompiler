@@ -124,8 +124,8 @@ pub fn generate_makefile(output_path: &Path, sections: &[Section], has_trailing:
         for image in section.images.values() {
             let path = format!("{}/{}", IMAGES_DIR, image.name);
             writeln!(file, "{}.s: {}.inc", name, path)?;
-            writeln!(file, "{}.inc: {}.xpm", path, path)?;
-            writeln!(file, "\t$(IMAGE) --format {} $< -o $@", image.format)?;
+            writeln!(file, "{}.inc: {}.{}", path, path, image.format.extension())?;
+            writeln!(file, "\t$(IMAGE) {} $< -o $@", image.format)?;
         }
         writeln!(file)?;
     }

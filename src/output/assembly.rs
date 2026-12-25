@@ -310,7 +310,7 @@ fn emit_data_run(
     Ok(run_end)
 }
 
-/// Emit an extracted image: include the data generated from the XPM file, then
+/// Emit an extracted image or font: include the data generated from its file, then
 /// emit the fields that describe it.
 /// Returns the new offset after the image.
 fn emit_image(
@@ -325,7 +325,7 @@ fn emit_image(
         .with_context(|| format!("No image starts at offset {:#x}", offset))?;
     let prefix = image.name.to_uppercase();
 
-    // Nothing else can be labeled, since the data is generated from the XPM file
+    // Nothing else can be labeled, since the data is generated from the file
     let image_labels = image.labels();
     for i in image.start..image.end {
         let addr = section.offset_to_addr(i);
@@ -351,6 +351,10 @@ fn emit_image(
         prefix,
         image.fields - image.start
     ))?;
+    if matches!(image.format, ImageFormat::Font(_)) {
+        w.blank_line()?;
+        return Ok(image.end);
+    }
     emit_label(w, image.fields)?;
     w.int_label(&format!("{}_WIDTH", prefix))?;
     emit_label(w, image.fields + 4)?;

@@ -73,8 +73,9 @@ pub fn generate_section_outputs(
         let images_dir = output_dir.join(IMAGES_DIR);
         create_output_dir(&images_dir)?;
         for image in section.images.values() {
-            let image_file = images_dir.join(format!("{}.xpm", image.name));
-            std::fs::write(&image_file, image.image.to_xpm(&image.name)?)
+            let image_file =
+                images_dir.join(format!("{}.{}", image.name, image.format.extension()));
+            std::fs::write(&image_file, &image.text)
                 .with_context(|| format!("Failed to write image {:?}", image_file))?;
             generated.push(image_file);
         }

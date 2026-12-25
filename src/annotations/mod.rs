@@ -215,7 +215,7 @@ annotation_map!(
     "operands"
 );
 
-/// An image embedded in the firmware
+/// An image or font embedded in the firmware
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 pub enum ImageAnnotation {
@@ -227,10 +227,13 @@ pub enum ImageAnnotation {
         width: usize,
         height: usize,
     },
+    /// Bitmap font. The address is that of its glyph table. The encodings are
+    /// the codes of its characters, like "32-126,161".
+    Font { name: String, encodings: String },
 }
 
 annotation_map!(
-    /// Images to extract
+    /// Images and fonts to extract
     Images,
     ImageAnnotation,
     "images"

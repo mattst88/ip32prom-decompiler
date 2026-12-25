@@ -9,5 +9,9 @@
 { "0x81057f70": { "type": "icon", "name": "recover_system" } },
 { "0x81058320": { "type": "icon", "name": "enter_command_monitor" } },
 { "0x81058630": { "type": "icon", "name": "select_keyboard_layout" } },
-{ "0x8105ed10": { "type": "rle", "name": "o2_logo", "width": 494, "height": 237 } }
+{ "0x8105ed10": { "type": "rle", "name": "o2_logo", "width": 494, "height": 237 } },
+{ "0x8105ca0c": { "type": "font", "name": "screen_font", "encodings": "32-126,161-255" } },
+{ "0x8105dfec": { "type": "font", "name": "serif_bold_font", "encodings": "32-126" } },
+{ "0x8105ea08": { "type": "font", "name": "sans_font", "encodings": "32-126" } },
+{ "0x8105ff24": { "type": "font", "name": "wordmark_font", "encodings": "32,67,71,83,97,99,101,104-105,108-112,114-117,121" } }
 ]

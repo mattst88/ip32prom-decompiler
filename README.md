@@ -50,7 +50,7 @@ The assembly files are made more comprehensible with various annotations and oth
 | [relocations.json](annotations/relocations.json) | Code that executes at different addresses than stored |
 | [bss.json](annotations/bss.json) | Named BSS (uninitialized data) symbols |
 | [pointers.json](annotations/pointers.json) | Variables and registers that hold a device base address |
-| [images.json](annotations/images.json) | Images to extract |
+| [images.json](annotations/images.json) | Images and fonts to extract |
 
 The resulting assembly:
 
@@ -276,7 +276,7 @@ The decompiled PROM image is in `output/`, complete with:
 - a `macros.inc` file containing GNU GAS macros used by the assembly sources
 - assembly sources (`.S`) themselves, one for each section in the PROM image
 - linker scripts, needed to set the virtual memory addresses
-- XPM files in `images/`, containing the icons and logo
+- XPM and BDF files in `images/`, containing the icons, logo, and fonts
 - a `Makefile` to build the PROM image from these files
 
 In addition, the following ancillary files are generated:
@@ -284,12 +284,13 @@ In addition, the following ancillary files are generated:
 - `.xpm` images that show the structure of each section. `prom.xpm` shows the structure of the sections as combined into the final PROM image.
 - `.dot` graphs that show the control flow graph of functions and basic blocks in each section (note that `firmware.dot` is too large to render).
 
-#### Changing the Images
+#### Changing the Images and Fonts
 
-The XPM files in `output/images/` are part of the source of the PROM image. Edit one and run `make rebuild` to put it in `output/prom.bin`.
+The files in `output/images/` are part of the source of the PROM image. Edit one and run `make rebuild` to put it in `output/prom.bin`.
 
-- Palette entries have symbolic names that say what they mean in the PROM: `color_<N>` is an index into the color map, and `none` is transparent. The logo uses `background` and `foreground` instead. The colors themselves are only for display. Use an editor that preserves the names, such as a text editor.
-- An image's data can't be larger than it originally was. The build fails if it is.
+- The palette entries of XPM files have symbolic names that say what they mean in the PROM: `color_<N>` is an index into the color map, and `none` is transparent. The logo uses `background` and `foreground` instead. The colors themselves are only for display. Use an editor that preserves the names, such as a text editor.
+- BDF fonts must keep the same set of characters, because the firmware selects glyphs by their position in the font.
+- The data of an image or font can't be larger than it originally was. The build fails if it is.
 - Running the decompiler again, which `make` does if its source or the annotations have changed, overwrites the changes.
 
 ## Testing
