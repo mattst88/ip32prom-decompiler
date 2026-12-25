@@ -290,7 +290,7 @@ The files in `output/images/` are part of the source of the PROM image. Edit one
 
 - The palette entries of XPM files have symbolic names that say what they mean in the PROM: `color_<N>` is an index into the color map, and `none` is transparent. The logo uses `background` and `foreground` instead, and the uncompressed bitmaps use `none` and `foreground`. The colors themselves are only for display. Use an editor that preserves the names, such as a text editor.
 - BDF fonts must keep the same set of characters, because the firmware selects glyphs by their position in the font.
-- The `keycap_*` bitmaps, which outline a key like "Esc" in text, must keep their dimensions, because the `keycap_glyphs` table depends on them. Only the left 9 pixels of each are drawn.
+- The uncompressed bitmaps (`keycap_*`, `dialog_*`, `diamond_*`, and `return_arrow*`) must keep their dimensions, because the code and tables that use them depend on them. Only the left 9 pixels of the `keycap_*` bitmaps are drawn, and only the bottom left 12x12 pixels of `diamond_bottom_left_5`.
 - `pointer_cursor` must be 32 pixels wide. Its `color_1` and `color_2` are the cursor's own colors, not color map indices, and are set by the code of `gbe_init_cursor`.
 - The data of an image or font can't be larger than it originally was. The build fails if it is.
 - Running the decompiler again, which `make` does if its source or the annotations have changed, overwrites the changes.

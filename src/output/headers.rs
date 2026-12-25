@@ -1195,7 +1195,7 @@ subsection_\addr\()_end = .
 .endif
 .endm
 
-/* Check the dimensions of a bitmap, which are also in the data that uses it. */
+/* Check the dimensions of a bitmap, which are also in the code or data that uses it. */
 .macro bitmap_dimensions name, width, height
 .if (\name\()_WIDTH != \width) || (\name\()_HEIGHT != \height)
 	.error "bitmap \name is not \width x \height pixels"
