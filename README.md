@@ -53,6 +53,7 @@ The assembly files are made more comprehensible with various annotations and oth
 | [jump_tables.json](annotations/jump_tables.json) | Tables of case addresses used by `switch` statements |
 | [images.json](annotations/images.json) | Images and fonts to extract |
 | [sounds.json](annotations/sounds.json) | Tunes to extract |
+| [data_blocks.json](annotations/data_blocks.json) | Blocks of data that would otherwise be split at strings |
 
 The resulting assembly:
 

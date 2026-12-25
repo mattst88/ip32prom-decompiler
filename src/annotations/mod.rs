@@ -288,6 +288,21 @@ annotation_map!(
     "sounds"
 );
 
+/// A block of data that is a single object
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DataBlock {
+    /// Size in bytes
+    pub size: usize,
+}
+
+annotation_map!(
+    /// Blocks of data. Strings inside one don't get labels of their own.
+    DataBlocks,
+    DataBlock,
+    "data blocks"
+);
+
 impl Labels {
     /// Insert a generated label if one doesn't already exist.
     pub fn insert_generated(&mut self, addr: u32, prefix: Option<&str>) {
@@ -441,6 +456,7 @@ pub struct Annotations {
     pub jump_tables: JumpTables,
     pub images: Images,
     pub sounds: Sounds,
+    pub data_blocks: DataBlocks,
 }
 
 impl Annotations {
@@ -459,6 +475,7 @@ impl Annotations {
         let jump_tables = load_optional(&dir.join("jump_tables.json"), JumpTables::load_from_file)?;
         let images = load_optional(&dir.join("images.json"), Images::load_from_file)?;
         let sounds = load_optional(&dir.join("sounds.json"), Sounds::load_from_file)?;
+        let data_blocks = load_optional(&dir.join("data_blocks.json"), DataBlocks::load_from_file)?;
 
         Ok(Annotations {
             labels,
@@ -471,6 +488,7 @@ impl Annotations {
             jump_tables,
             images,
             sounds,
+            data_blocks,
         })
     }
 
@@ -531,6 +549,13 @@ impl Annotations {
                 dir.join("sounds.json")
             );
         }
+        if !self.data_blocks.is_empty() {
+            println!(
+                "Loaded {} data blocks from {:?}",
+                self.data_blocks.len(),
+                dir.join("data_blocks.json")
+            );
+        }
     }
 
     /// Verify that all annotations have been used.
@@ -586,6 +611,14 @@ impl Annotations {
             eprintln!("\nWarning: {} unused sounds:", self.sounds.len());
             for addr in self.sounds.keys() {
                 eprintln!("  {:#010x}: {:?}", addr, self.sounds.get(addr));
+            }
+            all_used = false;
+        }
+
+        if !self.data_blocks.is_empty() {
+            eprintln!("\nWarning: {} unused data blocks:", self.data_blocks.len());
+            for addr in self.data_blocks.keys() {
+                eprintln!("  {:#010x}: {:?}", addr, self.data_blocks.get(addr));
             }
             all_used = false;
         }

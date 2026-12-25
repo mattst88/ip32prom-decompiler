@@ -141,6 +141,7 @@ pub fn process_all_sections(
 
         section.extract_images(&annotations.images, &mut annotations.labels)?;
         section.extract_sounds(&annotations.sounds, &mut annotations.labels)?;
+        section.add_data_blocks(&annotations.data_blocks)?;
         section.analyze(
             cs,
             &annotations.funcs,
@@ -161,6 +162,9 @@ pub fn process_all_sections(
             .retain(|addr| section.addr_to_offset(addr).is_none());
         annotations
             .sounds
+            .retain(|addr| section.addr_to_offset(addr).is_none());
+        annotations
+            .data_blocks
             .retain(|addr| section.addr_to_offset(addr).is_none());
 
         let generated =

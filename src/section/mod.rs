@@ -13,12 +13,15 @@ pub use sounds::SectionTune;
 pub use strings::{discover_strings, escape_string, is_string_char};
 pub use types::*;
 
-use crate::annotations::{DevicePointers, Functions, JumpTables, Labels, Relocations, make_label};
+use crate::annotations::{
+    DataBlock, DataBlocks, DevicePointers, Functions, JumpTables, Labels, Relocations, make_label,
+};
 use crate::hardware::memmap::ROM_START;
 use crate::mips::format::label_for_addr;
 use crate::shdr::{
     SHDR_SIZE, SUBSECTION_HEADER_SIZE, SUBSECTION_RODATA, SUBSECTION_RWDATA, SUBSECTION_TEXT, Shdr,
 };
+use anyhow::{Result, ensure};
 use byteorder::{BigEndian, ByteOrder};
 use capstone::Capstone;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -57,6 +60,8 @@ pub struct Section {
     pub images: BTreeMap<usize, SectionImage>,
     /// Tunes extracted from this section (maps start offset to tune)
     pub tunes: BTreeMap<usize, SectionTune>,
+    /// Annotated blocks of data in this section (maps start offset to block)
+    pub data_blocks: BTreeMap<usize, DataBlock>,
     /// Exception vector offsets for non-loadable sections (BEV=1 mode)
     pub exception_vectors: Vec<usize>,
     /// Maps function start offset to end offset (exclusive).
@@ -133,6 +138,7 @@ impl Section {
             strings: HashMap::new(),
             images: BTreeMap::new(),
             tunes: BTreeMap::new(),
+            data_blocks: BTreeMap::new(),
             exception_vectors: Vec::new(),
             function_bounds: HashMap::new(),
         }
@@ -595,6 +601,34 @@ impl Section {
             .collect()
     }
 
+    /// Record the annotated data blocks that are in this section.
+    /// Like `extract_images()`, this should be called before `analyze()`.
+    pub fn add_data_blocks(&mut self, blocks: &DataBlocks) -> Result<()> {
+        for addr in blocks.keys() {
+            let (Some(block), Some(start)) = (blocks.get(addr), self.addr_to_offset(addr)) else {
+                continue;
+            };
+            let end = start + block.size;
+            ensure!(
+                block.size.is_multiple_of(4) && end <= self.data.len(),
+                "Invalid size of the data block at {:#010x}",
+                addr
+            );
+            self.data_blocks.insert(start, block.clone());
+        }
+        Ok(())
+    }
+
+    /// Find the annotated data block that contains an offset.
+    /// Returns its start offset and the block.
+    pub fn data_block_at(&self, offset: usize) -> Option<(usize, &DataBlock)> {
+        self.data_blocks
+            .range(..=offset)
+            .next_back()
+            .filter(|(start, block)| offset < *start + block.size)
+            .map(|(&start, block)| (start, block))
+    }
+
     /// Check if an address corresponds to a branch target offset.
     fn is_branch_target_addr(&self, addr: u32) -> bool {
         self.addr_to_offset(addr)
@@ -603,12 +637,19 @@ impl Section {
 
     /// Generate labels for all discovered targets in this section.
     /// This adds labels for:
-    /// - Discovered strings
+    /// - Discovered strings, except those inside data blocks
     /// - Pointer targets found in data areas
     /// - Constructed address targets (from lui/addiu patterns)
     pub fn generate_labels(&self, labels: &mut Labels) {
         // Add labels for discovered strings
         for &offset in self.strings.keys() {
+            // Strings inside a data block are part of it
+            if self
+                .data_block_at(offset)
+                .is_some_and(|(start, _)| start != offset)
+            {
+                continue;
+            }
             let addr = self.offset_to_addr(offset);
             labels.insert_generated(addr, self.label_prefix_for_addr(addr).or(Some("data_")));
         }

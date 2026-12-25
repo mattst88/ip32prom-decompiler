@@ -466,24 +466,19 @@ fn emit_string(
     }
 
     // Emit the string, breaking at label points if necessary
-    let start_label = ctx
-        .labels
-        .get(addr)
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| ctx.section.data_label_for_addr(addr));
+    // Strings inside data blocks have no label
+    if let Some(start_label) = ctx.labels.get(addr) {
+        w.label(start_label, addr)?;
+    }
 
     // Content ends before NUL terminator
     let content_end_offset = string_start + content_len;
 
     if inner_labels.is_empty() {
         // No labels inside, emit as before
-        w.label(&start_label, addr)?;
         w.string_macro(pad_to, &detected_string.escaped)?;
     } else {
         // Break string at label points
-        // Emit the start label
-        w.label(&start_label, addr)?;
-
         let mut current_offset = string_start;
         let string_end_offset = string_start + padded_len;
 
