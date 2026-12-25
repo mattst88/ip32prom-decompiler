@@ -37,6 +37,8 @@ With the PROM firmware now decompiled into modifiable assembly, the "distinctly 
 
 See [doc/reverse-engineering.md](doc/reverse-engineering.md) for details on the process.
 
+Possible bugs found in the firmware are listed in [BUGS.md](BUGS.md).
+
 ### External Annotations
 
 The assembly files are made more comprehensible with various annotations and other improvements to readability.
