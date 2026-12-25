@@ -391,6 +391,8 @@ pub struct DiscoveryResults {
     /// This captures indirect jumps where the target register has a known address
     /// (e.g., from KSEG1 OR patterns like: lui+addiu+or(KSEG1)+jr)
     pub indirect_jump_targets: HashMap<usize, usize>,
+    /// Maps jr instruction offsets to the offsets of the cases in their jump table
+    pub jump_table_targets: HashMap<usize, Vec<usize>>,
     /// Maps lui instruction offsets to the lowest device register they are used
     /// for, as (base_addr, register offset), when the lui is added to a known device base
     pub known_addr_luis: HashMap<usize, (u32, i64)>,

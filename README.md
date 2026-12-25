@@ -50,6 +50,7 @@ The assembly files are made more comprehensible with various annotations and oth
 | [relocations.json](annotations/relocations.json) | Code that executes at different addresses than stored |
 | [bss.json](annotations/bss.json) | Named BSS (uninitialized data) symbols |
 | [pointers.json](annotations/pointers.json) | Variables and registers that hold a device base address |
+| [jump_tables.json](annotations/jump_tables.json) | Tables of case addresses used by `switch` statements |
 | [images.json](annotations/images.json) | Images and fonts to extract |
 
 The resulting assembly:

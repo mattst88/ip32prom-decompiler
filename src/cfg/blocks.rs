@@ -115,6 +115,11 @@ fn compute_branch_successors(
                 successors.push((target_offset, edge_type));
             }
 
+            // A switch statement can jump to any of its cases
+            if let Some(cases) = section.discovery.jump_table_targets.get(&branch_offset) {
+                successors.extend(cases.iter().map(|&case| (case, EdgeType::Jump)));
+            }
+
             // For conditional branches, add fall-through edge
             if !is_unconditional_branch(insn) && !is_call {
                 let fall_through = branch_offset + 8; // After delay slot

@@ -125,9 +125,20 @@ pub fn process_all_sections(
         section.add_relocations(&annotations.relocations);
 
         section.extract_images(&annotations.images, &mut annotations.labels)?;
-        section.analyze(cs, &annotations.funcs, &pointers, &mut annotations.labels);
+        section.analyze(
+            cs,
+            &annotations.funcs,
+            &pointers,
+            &annotations.jump_tables,
+            &mut annotations.labels,
+        );
         for &addr in &section.discovery.used_pointers {
             annotations.pointers.remove(addr);
+        }
+        for &offset in section.discovery.jump_table_targets.keys() {
+            annotations
+                .jump_tables
+                .remove(section.offset_to_addr(offset));
         }
         annotations
             .images

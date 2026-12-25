@@ -11,7 +11,7 @@ pub use images::SectionImage;
 pub use strings::{discover_strings, escape_string, is_string_char};
 pub use types::*;
 
-use crate::annotations::{DevicePointers, Functions, Labels, Relocations, make_label};
+use crate::annotations::{DevicePointers, Functions, JumpTables, Labels, Relocations, make_label};
 use crate::hardware::memmap::ROM_START;
 use crate::mips::format::label_for_addr;
 use crate::shdr::{
@@ -616,9 +616,10 @@ impl Section {
         cs: &Capstone,
         funcs: &Functions,
         pointers: &DevicePointers,
+        jump_tables: &JumpTables,
         labels: &mut Labels,
     ) {
-        discover_code(cs, self, funcs, pointers);
+        discover_code(cs, self, funcs, pointers, jump_tables);
         // Compute function bounds using CFG analysis
         let blocks = crate::cfg::build_basic_blocks(cs, self, false);
         self.function_bounds = crate::cfg::compute_function_bounds(&blocks, self)

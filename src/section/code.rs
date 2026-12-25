@@ -13,7 +13,7 @@ use super::{
     ConstructedAddr, DiscoveryResults, HighOffset, LuiState, RegisterState, RegisterTracker, SP,
     Section, Signedness,
 };
-use crate::annotations::{DevicePointers, Functions};
+use crate::annotations::{DevicePointers, Functions, JumpTable, JumpTables};
 use crate::hardware::memmap::{
     BYTE_OFFSET, HI_BASE_RTC, HI_BASE_UART_1, HI_BASE_UART_2, HI_KSEG1, LO_BASE_UART_2,
 };
@@ -568,6 +568,29 @@ fn resolve_jr_target(
     Some(addr)
 }
 
+/// Read the offsets of the cases in a jump table, without duplicates.
+/// Returns None if the table or one of the cases is not in the section.
+fn read_jump_table(section: &Section, jump_table: &JumpTable) -> Option<Vec<usize>> {
+    let start = section.addr_to_offset(jump_table.table)?;
+    let end = start.checked_add(jump_table.entries.checked_mul(4)?)?;
+    let mut cases = section
+        .data
+        .get(start..end)?
+        .as_chunks()
+        .0
+        .iter()
+        .map(|&entry| {
+            let addr = u32::from_be_bytes(entry);
+            section
+                .addr_to_offset(addr)
+                .filter(|&offset| offset % 4 == 0 && offset < section.data.len())
+        })
+        .collect::<Option<Vec<_>>>()?;
+    cases.sort_unstable();
+    cases.dedup();
+    Some(cases)
+}
+
 /// Process a resolved branch target: mark as function start or branch target
 /// and enqueue for discovery.
 #[expect(clippy::too_many_arguments)]
@@ -615,6 +638,7 @@ pub fn discover_code(
     section: &mut Section,
     funcs: &Functions,
     pointers: &DevicePointers,
+    jump_tables: &JumpTables,
 ) {
     if section.shdr.is_data() {
         return;
@@ -711,6 +735,27 @@ pub fn discover_code(
                     );
                 }
 
+                // Follow every case of a switch statement
+                if insn_is(insn, MipsInsn::MIPS_INS_JR)
+                    && let Some(jump_table) = jump_tables.get(addr)
+                    && let Some(cases) = read_jump_table(section, jump_table)
+                {
+                    for &case in &cases {
+                        process_branch_target(
+                            cs,
+                            insn,
+                            case,
+                            section,
+                            &visited,
+                            &mut queue,
+                            pointers,
+                            &regs,
+                            &mut results,
+                        );
+                    }
+                    results.jump_table_targets.insert(current_offset, cases);
+                }
+
                 // For branch likely, restore the register state for the fall-through path
                 // since the delay slot is not executed when the branch is not taken
                 if let Some(saved) = saved_regs {
@@ -779,6 +824,19 @@ mod tests {
     }
 
     fn accesses_with_pointers(code: &[u32], pointers: &DevicePointers) -> Vec<(usize, (u32, i64))> {
+        let section = discover(code, pointers, &JumpTables::default());
+        let mut accesses: Vec<_> = section
+            .discovery
+            .known_addr_accesses
+            .iter()
+            .map(|(&offset, &access)| ((offset - SHDR_SIZE) / 4, access))
+            .collect();
+        accesses.sort_unstable();
+        accesses
+    }
+
+    /// Run code discovery on a section that contains `code`.
+    fn discover(code: &[u32], pointers: &DevicePointers, jump_tables: &JumpTables) -> Section {
         let mut data = vec![0; SHDR_SIZE];
         data.extend(code.iter().flat_map(|insn| insn.to_be_bytes()));
         data.extend([0; 4]); // checksum
@@ -799,16 +857,9 @@ mod tests {
             &mut section,
             &Functions::default(),
             pointers,
+            jump_tables,
         );
-
-        let mut accesses: Vec<_> = section
-            .discovery
-            .known_addr_accesses
-            .iter()
-            .map(|(&offset, &access)| ((offset - SHDR_SIZE) / 4, access))
-            .collect();
-        accesses.sort_unstable();
-        accesses
+        section
     }
 
     #[test]
@@ -978,5 +1029,44 @@ mod tests {
             JR_RA, NOP,
         ];
         assert_eq!(device_accesses(&code), [(8, (0x8105_1000, 4))]);
+    }
+
+    const CODE_ADDR: u32 = 0xbfc0_0000 + SHDR_SIZE as u32;
+
+    /// Discover a switch statement with a table of the given entries.
+    fn discover_switch(table: [u32; 3], entries: usize) -> Section {
+        let code = [
+            0x01000008, // jr $t0
+            NOP, JR_RA, // first case
+            NOP, JR_RA, // second case
+            NOP, table[0], table[1], table[2],
+        ];
+        let mut jump_tables = JumpTables::default();
+        let table = CODE_ADDR + 24;
+        jump_tables.insert(CODE_ADDR, JumpTable { table, entries });
+        discover(&code, &DevicePointers::default(), &jump_tables)
+    }
+
+    #[test]
+    fn test_jump_table_cases_are_branch_targets() {
+        let section = discover_switch([CODE_ADDR + 16, CODE_ADDR + 8, CODE_ADDR + 16], 3);
+        let cases = vec![SHDR_SIZE + 8, SHDR_SIZE + 16];
+        for case in &cases {
+            assert!(section.control_flow.branch_targets.contains(case));
+            assert!(!section.control_flow.function_starts.contains(case));
+        }
+        assert_eq!(
+            section.discovery.jump_table_targets,
+            [(SHDR_SIZE, cases)].into()
+        );
+    }
+
+    #[test]
+    fn test_invalid_jump_table_is_not_used() {
+        // A case outside the section, a misaligned one, and a table that is too long
+        for (case, entries) in [(0x8000_0000, 3), (CODE_ADDR + 10, 3), (CODE_ADDR + 8, 100)] {
+            let section = discover_switch([CODE_ADDR + 8, CODE_ADDR + 16, case], entries);
+            assert!(section.discovery.jump_table_targets.is_empty());
+        }
     }
 }

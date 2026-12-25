@@ -29,6 +29,12 @@ fn parse_hex_addr(s: &str) -> Result<u32> {
         .with_context(|| format!("Invalid hex address {:?}", s))
 }
 
+/// Deserialize an address written as a hex string.
+fn deserialize_addr<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let addr = String::deserialize(deserializer)?;
+    parse_hex_addr(&addr).map_err(serde::de::Error::custom)
+}
+
 /// Load and deserialize a JSON file with standardized error context.
 fn load_json_file<T: serde::de::DeserializeOwned>(path: &Path, description: &str) -> Result<T> {
     let file = File::open(path)
@@ -196,6 +202,25 @@ impl Pointers {
         Ok(pointers)
     }
 }
+
+/// Table of case addresses that a switch statement jumps through
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JumpTable {
+    /// Address of the table
+    #[serde(deserialize_with = "deserialize_addr")]
+    pub table: u32,
+    /// Number of addresses in the table
+    pub entries: usize,
+}
+
+annotation_map!(
+    /// Jump tables. The key is the address of the jr instruction that uses the
+    /// table.
+    JumpTables,
+    JumpTable,
+    "jump tables"
+);
 
 /// Resolved pointer annotations
 #[derive(Debug, Default)]
@@ -397,6 +422,7 @@ pub struct Annotations {
     pub relocations: Relocations,
     pub bss_names: BssNames,
     pub pointers: Pointers,
+    pub jump_tables: JumpTables,
     pub images: Images,
 }
 
@@ -413,6 +439,7 @@ impl Annotations {
             load_optional(&dir.join("relocations.json"), Relocations::load_from_file)?;
         let bss_names = load_optional(&dir.join("bss.json"), BssNames::load_from_file)?;
         let pointers = load_optional(&dir.join("pointers.json"), Pointers::load_from_file)?;
+        let jump_tables = load_optional(&dir.join("jump_tables.json"), JumpTables::load_from_file)?;
         let images = load_optional(&dir.join("images.json"), Images::load_from_file)?;
 
         Ok(Annotations {
@@ -423,6 +450,7 @@ impl Annotations {
             relocations,
             bss_names,
             pointers,
+            jump_tables,
             images,
         })
     }
@@ -463,6 +491,13 @@ impl Annotations {
                 dir.join("bss.json")
             );
         }
+        if !self.jump_tables.is_empty() {
+            println!(
+                "Loaded {} jump tables from {:?}",
+                self.jump_tables.len(),
+                dir.join("jump_tables.json")
+            );
+        }
         if !self.images.is_empty() {
             println!(
                 "Loaded {} images from {:?}",
@@ -501,6 +536,14 @@ impl Annotations {
             eprintln!("\nWarning: {} unused pointers:", self.pointers.len());
             for addr in self.pointers.keys() {
                 eprintln!("  {:#010x}: {:?}", addr, self.pointers.get(addr));
+            }
+            all_used = false;
+        }
+
+        if !self.jump_tables.is_empty() {
+            eprintln!("\nWarning: {} unused jump tables:", self.jump_tables.len());
+            for addr in self.jump_tables.keys() {
+                eprintln!("  {:#010x}: {:?}", addr, self.jump_tables.get(addr));
             }
             all_used = false;
         }
