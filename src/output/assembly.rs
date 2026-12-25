@@ -11,8 +11,10 @@ use std::path::Path;
 
 use crate::annotations::{Annotations, BssNames, Comments, Functions, Labels, Operands};
 use crate::hardware::SystemConstants;
+use crate::image::ImageFormat;
 use crate::mips::format::{FormatContext, format_instruction_for_gas, replace_magic_constants};
 use crate::mips::insn::is_branch;
+use crate::output::IMAGES_DIR;
 use crate::output::util::{OutputFile, count_consecutive_words, create_output_file, read_word};
 use crate::output::writer::{AssemblyWriter, build_comment};
 use crate::section::{DataType, Section, escape_string, subsection_name};
@@ -308,6 +310,64 @@ fn emit_data_run(
     Ok(run_end)
 }
 
+/// Emit an extracted image: include the data generated from the XPM file, then
+/// emit the fields that describe it.
+/// Returns the new offset after the image.
+fn emit_image(
+    w: &mut AssemblyWriter<OutputFile>,
+    ctx: &EmissionContext,
+    offset: usize,
+) -> Result<usize> {
+    let section = ctx.section;
+    let image = section
+        .images
+        .get(&offset)
+        .with_context(|| format!("No image starts at offset {:#x}", offset))?;
+    let prefix = image.name.to_uppercase();
+
+    // Nothing else can be labeled, since the data is generated from the XPM file
+    let image_labels = image.labels();
+    for i in image.start..image.end {
+        let addr = section.offset_to_addr(i);
+        ensure!(
+            !ctx.labels.contains_key(addr) || image_labels.iter().any(|(offset, _)| *offset == i),
+            "Label at {:#010x} is inside of image {:?}",
+            addr,
+            image.name
+        );
+    }
+    let emit_label = |w: &mut AssemblyWriter<OutputFile>, offset: usize| -> Result<()> {
+        if let Some((_, label)) = image_labels.iter().find(|(o, _)| *o == offset) {
+            w.label(label, section.offset_to_addr(offset))?;
+        }
+        Ok(())
+    };
+
+    w.blank_line()?;
+    emit_label(w, image.start)?;
+    w.raw(&format!("#include \"{}/{}.inc\"", IMAGES_DIR, image.name))?;
+    w.raw(&format!(
+        "\timage_end {}, {:#x}",
+        prefix,
+        image.fields - image.start
+    ))?;
+    emit_label(w, image.fields)?;
+    w.int_label(&format!("{}_WIDTH", prefix))?;
+    emit_label(w, image.fields + 4)?;
+    w.int_label(&format!("{}_HEIGHT", prefix))?;
+    if image.format == ImageFormat::Icon {
+        // Position
+        for i in [8, 12] {
+            let value = read_word(&section.data, image.fields + i) as i32;
+            w.directive("int", value)?;
+        }
+        w.int_label(&format!("{}_layers", image.name))?;
+    }
+    w.blank_line()?;
+
+    Ok(image.end)
+}
+
 /// Emit a string at the given offset, handling any inner labels.
 /// Returns the new offset after the string (including padding).
 fn emit_string(
@@ -483,6 +543,10 @@ fn emit_code_range(
             }
             DataType::String => {
                 offset = emit_string(w, ctx, offset)?;
+                prev_was_branch = false;
+            }
+            DataType::Image => {
+                offset = emit_image(w, ctx, offset)?;
                 prev_was_branch = false;
             }
         }

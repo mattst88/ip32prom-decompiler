@@ -7,6 +7,7 @@
 pub mod annotations;
 pub mod cfg;
 pub mod hardware;
+pub mod image;
 pub mod mips;
 pub mod output;
 pub mod section;

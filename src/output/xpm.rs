@@ -16,11 +16,12 @@ use crate::section::{DataType, Section};
 const XPM_WIDTH: usize = 128;
 
 /// All data types in the order they appear in the XPM color table
-const DATA_TYPES: [DataType; 7] = [
+const DATA_TYPES: [DataType; 8] = [
     DataType::Header,
     DataType::Code,
     DataType::Data,
     DataType::String,
+    DataType::Image,
     DataType::PadZero,
     DataType::PadOnes,
     DataType::Unknown,
@@ -34,7 +35,7 @@ where
     // XPM header
     writeln!(file, "/* XPM */")?;
     writeln!(file, "static char *{}_xpm[] = {{", name)?;
-    writeln!(file, "\"{} {} 7 1\",", XPM_WIDTH, height)?;
+    writeln!(file, "\"{} {} {} 1\",", XPM_WIDTH, height, DATA_TYPES.len())?;
 
     // Color definitions
     for dt in &DATA_TYPES {

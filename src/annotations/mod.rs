@@ -49,8 +49,14 @@ fn load_optional<T: Default>(path: &Path, load: fn(&Path) -> Result<T>) -> Resul
 
 /// Generic map from addresses to values, loaded from JSON.
 /// JSON format: [{ "0xaddr": value }, ...]
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct AddrMap<T>(HashMap<u32, T>);
+
+impl<T> Default for AddrMap<T> {
+    fn default() -> Self {
+        AddrMap(HashMap::new())
+    }
+}
 
 impl<T: serde::de::DeserializeOwned> AddrMap<T> {
     pub fn load(path: &Path, description: &str) -> Result<Self> {
@@ -90,6 +96,10 @@ impl<T: serde::de::DeserializeOwned> AddrMap<T> {
     }
     pub fn contains_key(&self, addr: u32) -> bool {
         self.0.contains_key(&addr)
+    }
+    /// Keep only the entries whose address satisfies `keep`.
+    pub fn retain(&mut self, keep: impl Fn(u32) -> bool) {
+        self.0.retain(|&addr, _| keep(addr));
     }
     pub fn keys(&self) -> impl Iterator<Item = u32> + '_ {
         self.0.keys().copied()
@@ -203,6 +213,27 @@ annotation_map!(
     Operands,
     HashMap<String, String>,
     "operands"
+);
+
+/// An image embedded in the firmware
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
+pub enum ImageAnnotation {
+    /// Icon made of single-color layers. The address is that of its header.
+    Icon { name: String },
+    /// Run-length encoded image. The address is that of its data.
+    Rle {
+        name: String,
+        width: usize,
+        height: usize,
+    },
+}
+
+annotation_map!(
+    /// Images to extract
+    Images,
+    ImageAnnotation,
+    "images"
 );
 
 impl Labels {
@@ -355,6 +386,7 @@ pub struct Annotations {
     pub relocations: Relocations,
     pub bss_names: BssNames,
     pub pointers: Pointers,
+    pub images: Images,
 }
 
 impl Annotations {
@@ -370,6 +402,7 @@ impl Annotations {
             load_optional(&dir.join("relocations.json"), Relocations::load_from_file)?;
         let bss_names = load_optional(&dir.join("bss.json"), BssNames::load_from_file)?;
         let pointers = load_optional(&dir.join("pointers.json"), Pointers::load_from_file)?;
+        let images = load_optional(&dir.join("images.json"), Images::load_from_file)?;
 
         Ok(Annotations {
             labels,
@@ -379,6 +412,7 @@ impl Annotations {
             relocations,
             bss_names,
             pointers,
+            images,
         })
     }
 
@@ -418,6 +452,13 @@ impl Annotations {
                 dir.join("bss.json")
             );
         }
+        if !self.images.is_empty() {
+            println!(
+                "Loaded {} images from {:?}",
+                self.images.len(),
+                dir.join("images.json")
+            );
+        }
     }
 
     /// Verify that all annotations have been used.
@@ -449,6 +490,14 @@ impl Annotations {
             eprintln!("\nWarning: {} unused pointers:", self.pointers.len());
             for addr in self.pointers.keys() {
                 eprintln!("  {:#010x}: {:?}", addr, self.pointers.get(addr));
+            }
+            all_used = false;
+        }
+
+        if !self.images.is_empty() {
+            eprintln!("\nWarning: {} unused images:", self.images.len());
+            for addr in self.images.keys() {
+                eprintln!("  {:#010x}: {:?}", addr, self.images.get(addr));
             }
             all_used = false;
         }

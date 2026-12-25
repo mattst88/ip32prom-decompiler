@@ -1,0 +1,13 @@
+[
+{ "0x81055e54": { "type": "icon", "name": "local_cdrom" } },
+{ "0x81056520": { "type": "icon", "name": "remote_directory" } },
+{ "0x81056a54": { "type": "icon", "name": "local_tape" } },
+{ "0x81057234": { "type": "icon", "name": "remote_tape" } },
+{ "0x81057498": { "type": "icon", "name": "start_system" } },
+{ "0x810578a0": { "type": "icon", "name": "install_system_software" } },
+{ "0x81057bd4": { "type": "icon", "name": "run_diagnostics" } },
+{ "0x81057f70": { "type": "icon", "name": "recover_system" } },
+{ "0x81058320": { "type": "icon", "name": "enter_command_monitor" } },
+{ "0x81058630": { "type": "icon", "name": "select_keyboard_layout" } },
+{ "0x8105ed10": { "type": "rle", "name": "o2_logo", "width": 494, "height": 237 } }
+]

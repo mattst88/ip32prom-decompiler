@@ -86,8 +86,11 @@ pub fn discover_strings(section: &mut Section) {
             continue;
         }
 
-        // Skip code areas (code discovery runs before string discovery)
-        if section.data_types.get(&i) == Some(&DataType::Code) {
+        // Skip code and image areas (their discovery runs before string discovery)
+        if matches!(
+            section.data_types.get(&i),
+            Some(DataType::Code | DataType::Image)
+        ) {
             prev_was_string = false;
             i = next_aligned_pos(i + 4, is_env_section);
             continue;

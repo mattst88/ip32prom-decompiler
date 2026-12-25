@@ -2,10 +2,12 @@
 //! Section representation and manipulation for firmware sections.
 
 pub mod code;
+pub mod images;
 pub mod strings;
 pub mod types;
 
 pub use code::discover_code;
+pub use images::SectionImage;
 pub use strings::{discover_strings, escape_string, is_string_char};
 pub use types::*;
 
@@ -17,7 +19,7 @@ use crate::shdr::{
 };
 use byteorder::{BigEndian, ByteOrder};
 use capstone::Capstone;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Returns the smallest value in `set` that is strictly greater than `threshold`.
 fn next_after(set: &HashSet<usize>, threshold: usize) -> Option<usize> {
@@ -40,6 +42,8 @@ pub struct Section {
     pub discovery: DiscoveryResults,
     /// Detected strings in this section (maps offset to string info)
     pub strings: HashMap<usize, DetectedString>,
+    /// Images extracted from this section (maps start offset to image)
+    pub images: BTreeMap<usize, SectionImage>,
     /// Exception vector offsets for non-loadable sections (BEV=1 mode)
     pub exception_vectors: Vec<usize>,
     /// Maps function start offset to end offset (exclusive).
@@ -114,6 +118,7 @@ impl Section {
             virtual_subsections: Vec::new(),
             discovery: DiscoveryResults::default(),
             strings: HashMap::new(),
+            images: BTreeMap::new(),
             exception_vectors: Vec::new(),
             function_bounds: HashMap::new(),
         }
@@ -533,7 +538,7 @@ impl Section {
                     continue;
                 }
                 let dtype = self.data_type_at(slot_offset);
-                if dtype == DataType::Code || dtype == DataType::String {
+                if matches!(dtype, DataType::Code | DataType::String | DataType::Image) {
                     continue;
                 }
                 self.data_types.insert(slot_offset, DataType::Data);

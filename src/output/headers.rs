@@ -1181,6 +1181,19 @@ subsection_\addr\()_end = .
 /* Always emit at least 1 byte (NUL terminator), plus padding to pad_to */
 .fill (\pad_to - ((.Lstring_end\@ - .Lstring_start\@) & (\pad_to - 1))), 1, 0
 .endm
+
+/*
+ * Pad the data of an image to its size in the original firmware, so that
+ * replacing the image doesn't move what follows. Some code has hardcoded
+ * addresses.
+ */
+.macro image_end name, size
+.if \name\()_SIZE > \size
+	.error "image \name is larger than \size bytes"
+.else
+	.fill \size - \name\()_SIZE, 1, 0
+.endif
+.endm
 "#;
 
 /// Generate the macros.inc file with SHDR assembly macros

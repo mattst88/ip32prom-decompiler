@@ -28,6 +28,9 @@ pub use makefile::generate_makefile;
 pub use trailing::generate_trailing;
 pub use xpm::{generate_prom_xpm, generate_xpm};
 
+/// Subdirectory of the output directory that holds the extracted images
+pub const IMAGES_DIR: &str = "images";
+
 /// Generate common header files (definitions.h and macros.inc).
 /// Returns the list of generated file paths.
 pub fn generate_headers(
@@ -64,6 +67,18 @@ pub fn generate_section_outputs(
     let asm_file = output_dir.join(format!("{}.S", name));
     generate_assembly(cs, section, &asm_file, annotations, sys_consts)?;
     generated.push(asm_file);
+
+    // Generate the images that the assembly includes
+    if !section.images.is_empty() {
+        let images_dir = output_dir.join(IMAGES_DIR);
+        create_output_dir(&images_dir)?;
+        for image in section.images.values() {
+            let image_file = images_dir.join(format!("{}.xpm", image.name));
+            std::fs::write(&image_file, image.image.to_xpm(&image.name)?)
+                .with_context(|| format!("Failed to write image {:?}", image_file))?;
+            generated.push(image_file);
+        }
+    }
 
     // Generate linker script for code sections
     if section.shdr.is_code() {
@@ -108,10 +123,14 @@ pub fn process_all_sections(
         // Add virtual subsections from relocation config
         section.add_relocations(&annotations.relocations);
 
+        section.extract_images(&annotations.images, &mut annotations.labels)?;
         section.analyze(cs, &annotations.funcs, &pointers, &mut annotations.labels);
         for &addr in &section.discovery.used_pointers {
             annotations.pointers.remove(addr);
         }
+        annotations
+            .images
+            .retain(|addr| section.addr_to_offset(addr).is_none());
 
         let generated =
             generate_section_outputs(cs, &section, output_dir, annotations, sys_consts)?;
