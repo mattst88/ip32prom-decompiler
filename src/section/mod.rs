@@ -73,7 +73,7 @@ impl Section {
 
         // Parse subsections for loadable sections
         let subsections = if shdr.is_loadable() {
-            Self::parse_subsections(&data, start_addr)
+            Self::parse_subsections(&data)
         } else {
             Vec::new()
         };
@@ -129,7 +129,7 @@ impl Section {
     }
 
     /// Parse subsection headers from a loadable section
-    fn parse_subsections(data: &[u8], start_addr: u32) -> Vec<Subsection> {
+    fn parse_subsections(data: &[u8]) -> Vec<Subsection> {
         let mut subsections = Vec::new();
         let mut is_first = true;
         let mut header_offset = SHDR_SIZE;
@@ -153,12 +153,8 @@ impl Section {
                 (length_in_header, code_offset + length_in_header)
             };
 
-            // For firmware-defined subsections, rom_addr = start_addr + code_offset
-            let rom_addr = start_addr + code_offset as u32;
-
             subsections.push(Subsection {
                 load_addr,
-                rom_addr,
                 header_offset,
                 code_offset,
                 length: code_length,
@@ -197,7 +193,6 @@ impl Section {
 
             self.virtual_subsections.push(Subsection {
                 load_addr: reloc.vma,
-                rom_addr: reloc.rom_start,
                 header_offset: rom_start_offset, // No header for virtual subsections
                 code_offset: rom_start_offset,
                 length,
@@ -206,6 +201,8 @@ impl Section {
                 elf_section: Some(reloc.elf_section.clone()),
             });
         }
+        // The linker script chains load addresses, so these must be in ROM order
+        self.virtual_subsections.sort_by_key(|s| s.code_offset);
     }
 
     /// Check if an offset is in a valid code area (not inside the SHDR header content).

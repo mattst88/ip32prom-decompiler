@@ -37,11 +37,7 @@ pub fn generate_linker_script(section: &Section, output_path: &Path) -> Result<(
     write!(file, "PHDRS {{ {} PT_LOAD;", section.shdr.name)?;
     for vsub in section.virtual_subsections.iter() {
         let elf_section = vsub.elf_section_name();
-        write!(
-            file,
-            " {} PT_LOAD AT({:#010x});",
-            elf_section, vsub.rom_addr
-        )?;
+        write!(file, " {} PT_LOAD;", elf_section)?;
     }
     writeln!(file, " }}")?;
     writeln!(file, "SECTIONS")?;
@@ -101,47 +97,39 @@ pub fn generate_linker_script(section: &Section, output_path: &Path) -> Result<(
         writeln!(file, "  .text : {{ *(.text) }} :{}", section.shdr.name)?;
         writeln!(file)?;
 
-        // Virtual subsections - each has VMA (execution address) and LMA (ROM storage address)
+        // Virtual subsections - each has VMA (execution address) and LMA (ROM storage address).
+        // Each LMA continues from the end of the previous output section, so later code moves
+        // when an earlier section changes size.
+        let mut previous = "text".to_string();
         for (i, vsub) in section.virtual_subsections.iter().enumerate() {
-            let elf_section = vsub.elf_section_name();
-            let segment_index = i + 1;
+            let name = vsub.elf_section_name();
+            let after = format!("text_after_{}", i + 1);
 
+            // The copy loop moves doublewords and stops only on an exact match, so the size
+            // must be a multiple of 8. The original is padded to 16.
+            writeln!(file, "  /* Code copied from ROM and executed in RAM */")?;
             writeln!(
                 file,
-                "  /* Relocated code: VMA={:#010x}, LMA={:#010x}, len={:#x} */",
-                vsub.load_addr, vsub.rom_addr, vsub.length
+                "  .{name} {:#010x} : AT(LOADADDR(.{previous}) + SIZEOF(.{previous})) {{ *(.{name}) . = ALIGN(16); }} :{name}",
+                vsub.load_addr
             )?;
-            writeln!(file, "  . = {:#010x};", vsub.load_addr)?;
-            // Define LMA symbol for code that needs to reference the ROM address
-            // The data_0xROMaddr symbol should point to ROM address (LMA) for copy operations
-            writeln!(file, "  __{}_lma = {:#010x};", elf_section, vsub.rom_addr)?;
+            writeln!(file, "  __{name}_start = ADDR(.{name});")?;
+            writeln!(file, "  __{name}_load_start = LOADADDR(.{name});")?;
             writeln!(
                 file,
-                "  data_{:#010x} = {:#010x};",
-                vsub.rom_addr, vsub.rom_addr
-            )?;
-            // Use explicit LMA with AT() and assign to the virtual subsection's program header
-            writeln!(
-                file,
-                "  .{} {:#010x} : AT({:#010x}) {{ *(.{}) }} :{}",
-                elf_section, vsub.load_addr, vsub.rom_addr, elf_section, elf_section
+                "  __{name}_load_stop = LOADADDR(.{name}) + SIZEOF(.{name});"
             )?;
             writeln!(file)?;
 
-            // Code after this virtual subsection (LMA continues from end of virtual subsection)
-            let lma_after = vsub.rom_addr + vsub.length as u32;
+            writeln!(file, "  /* Remainder of the section, executed in ROM */")?;
             writeln!(
                 file,
-                "  /* Code after relocated section {} */",
-                segment_index
-            )?;
-            writeln!(file, "  . = {:#010x};", lma_after)?;
-            writeln!(
-                file,
-                "  .text_after_{} : AT({:#010x}) {{ *(.text_after_{}) }} :{}",
-                segment_index, lma_after, segment_index, section.shdr.name
+                "  .{after} __{name}_load_stop : AT(__{name}_load_stop) {{ *(.{after}) }} :{}",
+                section.shdr.name
             )?;
             writeln!(file)?;
+
+            previous = after;
         }
 
         // Discard unwanted sections

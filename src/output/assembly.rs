@@ -756,8 +756,8 @@ fn emit_code_with_virtual_subsections(
     code_start: usize,
     code_end: usize,
 ) -> Result<()> {
-    // Collect virtual subsection boundaries, sorted by start offset
-    let mut vsub_ranges: Vec<(usize, usize, &str)> = ctx
+    // Collect virtual subsection boundaries
+    let vsub_ranges: Vec<(usize, usize, &str)> = ctx
         .section
         .virtual_subsections
         .iter()
@@ -770,7 +770,6 @@ fn emit_code_with_virtual_subsections(
             )
         })
         .collect();
-    vsub_ranges.sort_by_key(|(start, _, _)| *start);
 
     let mut current_offset = code_start;
     let mut segment_index = 0; // Track which text segment we're in

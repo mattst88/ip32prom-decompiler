@@ -272,10 +272,6 @@ pub fn subsection_name(index: usize) -> &'static str {
 pub struct Subsection {
     /// Load address where this subsection is relocated at runtime (VMA)
     pub load_addr: u32,
-    /// ROM address where this subsection is stored (LMA).
-    /// For firmware-defined subsections, this is calculated from section start + offset.
-    /// For virtual (relocation-defined) subsections, this comes from the relocation config.
-    pub rom_addr: u32,
     /// Offset within the section data where the subsection header starts
     pub header_offset: usize,
     /// Offset within the section data where the code starts (after 8-byte header)
