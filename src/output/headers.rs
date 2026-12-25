@@ -975,6 +975,9 @@ fn emit_sequencer_definitions(file: &mut OutputFile) -> Result<()> {
 
     writeln!(file, "/* Variables of the program in the firmware */")?;
     emit_sequencer_registers(file, sequencer::VARIABLES)?;
+    for (value, name, comment) in sequencer::INTERRUPTS {
+        emit_sequencer_constant(file, name, *value, comment)?;
+    }
     for (name, value, comment) in sequencer::CONSTANTS {
         let comment = Some(*comment).filter(|comment| !comment.is_empty());
         emit_define_fn(file, &format!("AIC_{}", name), value, comment)?;

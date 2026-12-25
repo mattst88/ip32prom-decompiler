@@ -24,6 +24,7 @@ use byteorder::{ByteOrder, LittleEndian};
 
 const SCSISIG: u8 = 0x03;
 const SCSIBUSL: u8 = 0x12;
+const INTSTAT: u8 = 0x91;
 const ACCUM: u8 = 0x64;
 const SINDEX: u8 = 0x65;
 const DINDEX: u8 = 0x66;
@@ -180,6 +181,34 @@ pub const VARIABLES: &[Register] = &[
         1,
         "SCB_ACTIVE",
         "untagged SCB active on the target with this SCB's number",
+    ),
+];
+
+/// Codes in bits 7-4 of INTSTAT that tell the driver why the program interrupted it.
+/// The names are from what aic7880_handle_interrupt does for each: value, name, and
+/// comment
+pub const INTERRUPTS: &[(u8, &str, &str)] = &[
+    (0x00, "INT_NEGOTIATE", "negotiate the transfer rate"),
+    (0x10, "INT_COMMAND", "the command phase was interrupted"),
+    (0x20, "INT_MESSAGE_OUT", "the target wants a message"),
+    (0x30, "INT_LENGTH", "too much or too little data"),
+    (
+        0x40,
+        "INT_MESSAGE_IN",
+        "message that the program doesn't handle",
+    ),
+    (0x50, "INT_STATUS", "the status in TEMP2 isn't 0"),
+    (0x60, "INT_BAD_PHASE", "unexpected phase"),
+    (0x70, "INT_EXTENDED_MESSAGE", ""),
+    (
+        0x80,
+        "INT_ABORT_TARGET",
+        "no SCB for the target, or nothing to abort",
+    ),
+    (
+        0x90,
+        "INT_NO_IDENTIFY",
+        "reselected without an identify message",
     ),
 ];
 
@@ -442,6 +471,16 @@ fn format_immediate(addr: u8, write: bool, value: u8) -> String {
     if value == 0 {
         return hex(value);
     }
+    if addr == INTSTAT && write {
+        // The code for negotiation is 0, which is the same as no code
+        let code = INTERRUPTS
+            .iter()
+            .find(|(code, ..)| *code != 0 && *code == value & 0xf0);
+        if let Some((code, name, _)) = code {
+            let bits = format_immediate(addr, write, value & !code);
+            return format!("{}{}|{}", PREFIX, name, bits);
+        }
+    }
     if addr == SCSISIG && value == PHASE_MASK {
         return format!("{}PHASE_MASK", PREFIX);
     }
@@ -490,7 +529,7 @@ mod tests {
         assert_eq!(format(0xff6a_6a03), "seq_ret");
         assert_eq!(
             format(0x416a_9101),
-            "seq_mvi\t\tAIC_INTSTAT, 0x40|AIC_SEQINT, ret"
+            "seq_mvi\t\tAIC_INTSTAT, AIC_INT_MESSAGE_IN|AIC_SEQINT, ret"
         );
     }
 
@@ -508,6 +547,16 @@ mod tests {
             format(0xff65_6506),
             "seq_add\t\tAIC_SINDEX, AIC_SINDEX, 0xff"
         );
+    }
+
+    #[test]
+    fn test_interrupts() {
+        assert_eq!(
+            format(0x316a_9100),
+            "seq_mvi\t\tAIC_INTSTAT, AIC_INT_LENGTH|AIC_SEQINT"
+        );
+        assert_eq!(format(0x026a_9100), "seq_mvi\t\tAIC_INTSTAT, AIC_CMDCMPLT");
+        assert_eq!(format(0x016a_9100), "seq_mvi\t\tAIC_INTSTAT, AIC_SEQINT");
     }
 
     #[test]
