@@ -1195,6 +1195,30 @@ subsection_\addr\()_end = .
 .endif
 .endm
 
+/*
+ * A note of a tune: the parameters of a Karplus-Strong plucked string. The period
+ * and duration are in stereo frames, and the start is in samples, two per frame.
+ * "previous" and "current" are the weights of the two samples that the low-pass
+ * filter mixes.
+ */
+.set TUNE_NOTE_DURATION, 88200
+.macro tune_note period:req, start:req, amplitude:req, gain:req, previous:req, current:req, all_pass:req
+	.int	\period, TUNE_NOTE_DURATION, \start
+	.float	\amplitude, \gain, \previous, \current, \all_pass
+.endm
+
+/*
+ * Pad consecutive tunes to their size in the original firmware, so that changing
+ * the number of notes doesn't move what follows.
+ */
+.macro tunes_end max_notes, count:vararg
+.if (\count) > \max_notes
+	.error "the tunes have more than \max_notes notes in total"
+.else
+	.fill (\max_notes - (\count)) * 32, 1, 0
+.endif
+.endm
+
 /* Check the dimensions of a bitmap, which are also in the code or data that uses it. */
 .macro bitmap_dimensions name, width, height
 .if (\name\()_WIDTH != \width) || (\name\()_HEIGHT != \height)

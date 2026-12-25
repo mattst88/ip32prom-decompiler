@@ -1,0 +1,14 @@
+[
+{ "0x81054394": { "name": "tune_4", "notes": 5 } },
+{ "0x81054434": { "name": "tune_3", "notes": 6 } },
+{ "0x810544f4": { "name": "tune_1", "notes": 5 } },
+{ "0x81054594": { "name": "tune_5", "notes": 5 } },
+{ "0x81054634": { "name": "tune_6", "notes": 4 } },
+{ "0x810546b4": { "name": "tune_2", "notes": 6 } },
+{ "0x81054774": { "name": "tune_7", "notes": 5 } },
+{ "0x81054814": { "name": "tune_8", "notes": 7 } },
+{ "0x810548f4": { "name": "tune_9", "notes": 7 } },
+{ "0x810549d4": { "name": "tune_10", "notes": 7 } },
+{ "0x81054ab4": { "name": "tune_0", "notes": 7 } },
+{}
+]

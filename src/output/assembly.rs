@@ -14,9 +14,9 @@ use crate::hardware::SystemConstants;
 use crate::image::ImageFormat;
 use crate::mips::format::{FormatContext, format_instruction_for_gas, replace_magic_constants};
 use crate::mips::insn::is_branch;
-use crate::output::IMAGES_DIR;
 use crate::output::util::{OutputFile, count_consecutive_words, create_output_file, read_word};
 use crate::output::writer::{AssemblyWriter, build_comment};
+use crate::output::{IMAGES_DIR, SOUNDS_DIR};
 use crate::section::{DataType, Section, escape_string, subsection_name};
 use crate::shdr::{
     ELF_OFFSET_EHSIZE, ELF_OFFSET_PHNUM, ELF_OFFSET_PHOFF, ELF_OFFSET_SHNUM, ELF_OFFSET_SHOFF,
@@ -310,6 +310,50 @@ fn emit_data_run(
     Ok(run_end)
 }
 
+/// Emit consecutive tunes. The macros that emit the notes are in the files that
+/// `emit_tune_includes()` includes.
+/// Returns the new offset after the tunes.
+fn emit_tunes(
+    w: &mut AssemblyWriter<OutputFile>,
+    ctx: &EmissionContext,
+    mut offset: usize,
+) -> Result<usize> {
+    let section = ctx.section;
+    let mut max_notes = 0;
+    let mut notes = Vec::new();
+
+    w.blank_line()?;
+    while let Some(tune) = section.tunes.get(&offset) {
+        for i in offset + 1..tune.end {
+            let addr = section.offset_to_addr(i);
+            ensure!(
+                !ctx.labels.contains_key(addr),
+                "Label at {:#010x} is inside of tune {:?}",
+                addr,
+                tune.name
+            );
+        }
+        w.label(&tune.name, section.offset_to_addr(offset))?;
+        w.raw(&format!("\t{}_data", tune.name))?;
+        max_notes += tune.notes;
+        notes.push(format!("{}_NOTES", tune.name.to_uppercase()));
+        offset = tune.end;
+    }
+    ensure!(!notes.is_empty(), "No tune starts at offset {:#x}", offset);
+    w.raw(&format!("\ttunes_end {}, {}", max_notes, notes.join(" + ")))?;
+    w.blank_line()?;
+    Ok(offset)
+}
+
+/// Include the files generated from the tunes. This is at the start of the
+/// section because code uses the constants that they define.
+fn emit_tune_includes(w: &mut AssemblyWriter<OutputFile>, section: &Section) -> Result<()> {
+    for tune in section.tunes.values() {
+        w.raw(&format!("#include \"{}/{}.inc\"", SOUNDS_DIR, tune.name))?;
+    }
+    Ok(())
+}
+
 /// Emit an extracted image or font: include the data generated from its file, then
 /// emit the fields that describe it.
 /// Returns the new offset after the image.
@@ -560,6 +604,10 @@ fn emit_code_range(
             }
             DataType::Image => {
                 offset = emit_image(w, ctx, offset)?;
+                prev_was_branch = false;
+            }
+            DataType::Sound => {
+                offset = emit_tunes(w, ctx, offset)?;
                 prev_was_branch = false;
             }
         }
@@ -1030,6 +1078,7 @@ pub fn generate_assembly(
     w.blank_line()?;
     w.raw("#include \"definitions.h\"")?;
     w.raw("#include \"macros.inc\"")?;
+    emit_tune_includes(&mut w, section)?;
     w.blank_line()?;
 
     w.raw(".set noreorder")?;

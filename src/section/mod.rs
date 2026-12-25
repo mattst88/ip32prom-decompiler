@@ -3,11 +3,13 @@
 
 pub mod code;
 pub mod images;
+pub mod sounds;
 pub mod strings;
 pub mod types;
 
 pub use code::discover_code;
 pub use images::SectionImage;
+pub use sounds::SectionTune;
 pub use strings::{discover_strings, escape_string, is_string_char};
 pub use types::*;
 
@@ -20,6 +22,15 @@ use crate::shdr::{
 use byteorder::{BigEndian, ByteOrder};
 use capstone::Capstone;
 use std::collections::{BTreeMap, HashMap, HashSet};
+
+/// Whether an extracted image or tune can have this name, which is used for its
+/// file and its symbols.
+fn is_valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
 
 /// Returns the smallest value in `set` that is strictly greater than `threshold`.
 fn next_after(set: &HashSet<usize>, threshold: usize) -> Option<usize> {
@@ -44,6 +55,8 @@ pub struct Section {
     pub strings: HashMap<usize, DetectedString>,
     /// Images extracted from this section (maps start offset to image)
     pub images: BTreeMap<usize, SectionImage>,
+    /// Tunes extracted from this section (maps start offset to tune)
+    pub tunes: BTreeMap<usize, SectionTune>,
     /// Exception vector offsets for non-loadable sections (BEV=1 mode)
     pub exception_vectors: Vec<usize>,
     /// Maps function start offset to end offset (exclusive).
@@ -119,6 +132,7 @@ impl Section {
             discovery: DiscoveryResults::default(),
             strings: HashMap::new(),
             images: BTreeMap::new(),
+            tunes: BTreeMap::new(),
             exception_vectors: Vec::new(),
             function_bounds: HashMap::new(),
         }
@@ -538,7 +552,10 @@ impl Section {
                     continue;
                 }
                 let dtype = self.data_type_at(slot_offset);
-                if matches!(dtype, DataType::Code | DataType::String | DataType::Image) {
+                if matches!(
+                    dtype,
+                    DataType::Code | DataType::String | DataType::Image | DataType::Sound
+                ) {
                     continue;
                 }
                 self.data_types.insert(slot_offset, DataType::Data);

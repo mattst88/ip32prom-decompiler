@@ -272,6 +272,22 @@ annotation_map!(
     "images"
 );
 
+/// A tune embedded in the firmware
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SoundAnnotation {
+    pub name: String,
+    /// Number of notes
+    pub notes: usize,
+}
+
+annotation_map!(
+    /// Tunes to extract
+    Sounds,
+    SoundAnnotation,
+    "sounds"
+);
+
 impl Labels {
     /// Insert a generated label if one doesn't already exist.
     pub fn insert_generated(&mut self, addr: u32, prefix: Option<&str>) {
@@ -424,6 +440,7 @@ pub struct Annotations {
     pub pointers: Pointers,
     pub jump_tables: JumpTables,
     pub images: Images,
+    pub sounds: Sounds,
 }
 
 impl Annotations {
@@ -441,6 +458,7 @@ impl Annotations {
         let pointers = load_optional(&dir.join("pointers.json"), Pointers::load_from_file)?;
         let jump_tables = load_optional(&dir.join("jump_tables.json"), JumpTables::load_from_file)?;
         let images = load_optional(&dir.join("images.json"), Images::load_from_file)?;
+        let sounds = load_optional(&dir.join("sounds.json"), Sounds::load_from_file)?;
 
         Ok(Annotations {
             labels,
@@ -452,6 +470,7 @@ impl Annotations {
             pointers,
             jump_tables,
             images,
+            sounds,
         })
     }
 
@@ -505,6 +524,13 @@ impl Annotations {
                 dir.join("images.json")
             );
         }
+        if !self.sounds.is_empty() {
+            println!(
+                "Loaded {} sounds from {:?}",
+                self.sounds.len(),
+                dir.join("sounds.json")
+            );
+        }
     }
 
     /// Verify that all annotations have been used.
@@ -552,6 +578,14 @@ impl Annotations {
             eprintln!("\nWarning: {} unused images:", self.images.len());
             for addr in self.images.keys() {
                 eprintln!("  {:#010x}: {:?}", addr, self.images.get(addr));
+            }
+            all_used = false;
+        }
+
+        if !self.sounds.is_empty() {
+            eprintln!("\nWarning: {} unused sounds:", self.sounds.len());
+            for addr in self.sounds.keys() {
+                eprintln!("  {:#010x}: {:?}", addr, self.sounds.get(addr));
             }
             all_used = false;
         }

@@ -18,6 +18,7 @@ OUTPUT_DIR ?= output
 # Variables to export to the generated Makefile
 export CHECKSUM = $(CURDIR)/target/release/ip32prom-checksum
 export IMAGE = $(CURDIR)/target/release/ip32prom-image
+export TUNE = $(CURDIR)/target/release/ip32prom-tune
 
 .PHONY: all clean decompile rebuild check
 
@@ -27,7 +28,7 @@ all: rebuild
 RUST_SOURCES := $(shell find src -name '*.rs')
 
 # Build all Rust binaries
-target/release/ip32prom-decompiler target/release/ip32prom-checksum target/release/ip32prom-image: $(RUST_SOURCES) Cargo.toml Cargo.lock
+target/release/ip32prom-decompiler target/release/ip32prom-checksum target/release/ip32prom-image target/release/ip32prom-tune: $(RUST_SOURCES) Cargo.toml Cargo.lock
 	cargo build --release
 
 # Annotation files that affect decompiler output
@@ -45,7 +46,7 @@ $(DECOMPILE_STAMP): target/release/ip32prom-decompiler $(PROM_IMAGE) $(ANNOTATIO
 	@touch $@
 
 # Rebuild the PROM image using the generated Makefile
-rebuild: $(DECOMPILE_STAMP) target/release/ip32prom-checksum target/release/ip32prom-image
+rebuild: $(DECOMPILE_STAMP) target/release/ip32prom-checksum target/release/ip32prom-image target/release/ip32prom-tune
 	$(MAKE) -C $(OUTPUT_DIR) all
 
 # Verify the rebuilt image matches the original

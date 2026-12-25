@@ -13,6 +13,7 @@ pub enum DataType {
     Data,
     String,
     Image,
+    Sound,
     PadZero,
     PadOnes,
     Unknown,
@@ -48,6 +49,7 @@ impl DataType {
             DataType::Data => 'd',
             DataType::String => 's',
             DataType::Image => 'i',
+            DataType::Sound => 'n',
             DataType::PadZero => '0',
             DataType::PadOnes => '1',
             DataType::Unknown => 'u',
@@ -62,6 +64,7 @@ impl DataType {
             DataType::Data => "#ffff00",    // Yellow
             DataType::String => "#00ff00",  // Green
             DataType::Image => "#ff00ff",   // Magenta
+            DataType::Sound => "#ffa500",   // Orange
             DataType::PadZero => "#000000", // Black
             DataType::PadOnes => "#ffffff", // White
             DataType::Unknown => "#808080", // Gray

@@ -12,3 +12,4 @@ pub mod mips;
 pub mod output;
 pub mod section;
 pub mod shdr;
+pub mod sound;

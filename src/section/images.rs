@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result, ensure};
 
-use super::{DataType, Section};
+use super::{DataType, Section, is_valid_name};
 use crate::annotations::{ImageAnnotation, Images, Labels};
 use crate::image::{self, Bitmap, Cursor, Font, ICON_HEADER_SIZE, Icon, ImageFormat, RleImage};
 use crate::output::util::read_word;
@@ -175,11 +175,7 @@ impl Section {
         };
 
         ensure!(
-            !image.name.is_empty()
-                && image
-                    .name
-                    .chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'),
+            is_valid_name(&image.name),
             "Invalid image name {:?}",
             image.name
         );

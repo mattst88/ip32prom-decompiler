@@ -31,6 +31,9 @@ pub use xpm::{generate_prom_xpm, generate_xpm};
 /// Subdirectory of the output directory that holds the extracted images
 pub const IMAGES_DIR: &str = "images";
 
+/// Subdirectory of the output directory that holds the extracted tunes
+pub const SOUNDS_DIR: &str = "sounds";
+
 /// Generate common header files (definitions.h and macros.inc).
 /// Returns the list of generated file paths.
 pub fn generate_headers(
@@ -81,6 +84,18 @@ pub fn generate_section_outputs(
         }
     }
 
+    // Generate the tunes that the assembly includes
+    if !section.tunes.is_empty() {
+        let sounds_dir = output_dir.join(SOUNDS_DIR);
+        create_output_dir(&sounds_dir)?;
+        for tune in section.tunes.values() {
+            let tune_file = sounds_dir.join(format!("{}.txt", tune.name));
+            std::fs::write(&tune_file, &tune.text)
+                .with_context(|| format!("Failed to write tune {:?}", tune_file))?;
+            generated.push(tune_file);
+        }
+    }
+
     // Generate linker script for code sections
     if section.shdr.is_code() {
         let lds_file = output_dir.join(format!("{}.lds", name));
@@ -125,6 +140,7 @@ pub fn process_all_sections(
         section.add_relocations(&annotations.relocations);
 
         section.extract_images(&annotations.images, &mut annotations.labels)?;
+        section.extract_sounds(&annotations.sounds, &mut annotations.labels)?;
         section.analyze(
             cs,
             &annotations.funcs,
@@ -142,6 +158,9 @@ pub fn process_all_sections(
         }
         annotations
             .images
+            .retain(|addr| section.addr_to_offset(addr).is_none());
+        annotations
+            .sounds
             .retain(|addr| section.addr_to_offset(addr).is_none());
 
         let generated =

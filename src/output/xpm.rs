@@ -16,12 +16,13 @@ use crate::section::{DataType, Section};
 const XPM_WIDTH: usize = 128;
 
 /// All data types in the order they appear in the XPM color table
-const DATA_TYPES: [DataType; 8] = [
+const DATA_TYPES: [DataType; 9] = [
     DataType::Header,
     DataType::Code,
     DataType::Data,
     DataType::String,
     DataType::Image,
+    DataType::Sound,
     DataType::PadZero,
     DataType::PadOnes,
     DataType::Unknown,

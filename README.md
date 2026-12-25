@@ -52,6 +52,7 @@ The assembly files are made more comprehensible with various annotations and oth
 | [pointers.json](annotations/pointers.json) | Variables and registers that hold a device base address |
 | [jump_tables.json](annotations/jump_tables.json) | Tables of case addresses used by `switch` statements |
 | [images.json](annotations/images.json) | Images and fonts to extract |
+| [sounds.json](annotations/sounds.json) | Tunes to extract |
 
 The resulting assembly:
 
@@ -278,12 +279,14 @@ The decompiled PROM image is in `output/`, complete with:
 - assembly sources (`.S`) themselves, one for each section in the PROM image
 - linker scripts, needed to set the virtual memory addresses
 - XPM and BDF files in `images/`, containing the icons, logo, fonts, mouse pointer, and other bitmaps
+- text files in `sounds/`, containing the notes of the boot chime and the other tunes
 - a `Makefile` to build the PROM image from these files
 
 In addition, the following ancillary files are generated:
 
 - `.xpm` images that show the structure of each section. `prom.xpm` shows the structure of the sections as combined into the final PROM image.
 - `.dot` graphs that show the control flow graph of functions and basic blocks in each section (note that `firmware.dot` is too large to render).
+- `.wav` files in `sounds/`, to listen to the tunes. The build generates them from the text files.
 
 #### Changing the Images and Fonts
 
@@ -295,6 +298,18 @@ The files in `output/images/` are part of the source of the PROM image. Edit one
 - `pointer_cursor` must be 32 pixels wide. Its `color_1` and `color_2` are the cursor's own colors, not color map indices, and are set by the code of `gbe_init_cursor`.
 - The data of an image or font can't be larger than it originally was. The build fails if it is.
 - Running the decompiler again, which `make` does if its source or the annotations have changed, overwrites the changes.
+
+#### Changing the Tunes
+
+The firmware has no recorded sound. It synthesizes 11 tunes from lists of notes with the [Karplus-Strong](https://en.wikipedia.org/wiki/Karplus%E2%80%93Strong_string_synthesis) plucked string algorithm. `tune_0` is the boot chime. The command monitor plays any of them with `.play <tune #>`.
+
+The files `output/sounds/tune_<N>.txt` are part of the source of the PROM image. Edit one and run `make rebuild` to put it in `output/prom.bin`, and to update the `.wav` file.
+
+- Each line has the start time, pitch, and velocity (loudness) of a note. The comments in the files describe the units.
+- Notes can be added and removed, but all tunes together can't have more than 64. The build fails if they do. The original tunes use all 64, so to add a note, remove one from any tune.
+- The firmware sets the codec to 34 kHz, but the notes are tuned for 44.1 kHz, so they sound about 4.5 semitones lower than their names.
+- Changing a `.wav` file has no effect on the PROM image.
+- As with the images, running the decompiler again overwrites the changes.
 
 ## Testing
 
