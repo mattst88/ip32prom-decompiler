@@ -6,5 +6,6 @@
 { "0x120f0": "Debug" },
 { "0x120f4": "Verbose" },
 { "0x120f8": "udp_checksum" },
+{ "0x13060": "malloc_heap" },
 {}
 ]
