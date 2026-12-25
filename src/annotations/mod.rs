@@ -37,6 +37,16 @@ fn load_json_file<T: serde::de::DeserializeOwned>(path: &Path, description: &str
         .with_context(|| format!("Failed to parse {} file {:?}", description, path))
 }
 
+/// Load an annotation file that may be missing, in which case there are no
+/// annotations of its kind.
+fn load_optional<T: Default>(path: &Path, load: fn(&Path) -> Result<T>) -> Result<T> {
+    if path.exists() {
+        load(path)
+    } else {
+        Ok(T::default())
+    }
+}
+
 /// Generic map from addresses to values, loaded from JSON.
 /// JSON format: [{ "0xaddr": value }, ...]
 #[derive(Debug, Default)]
@@ -356,29 +366,10 @@ impl Annotations {
         let funcs = Functions::load_from_file(&dir.join("functions.json"))?;
         let operands = Operands::load_from_file(&dir.join("operands.json"))?;
 
-        // Relocations are optional - use empty if file doesn't exist
-        let relocations_path = dir.join("relocations.json");
-        let relocations = if relocations_path.exists() {
-            Relocations::load_from_file(&relocations_path)?
-        } else {
-            Relocations::default()
-        };
-
-        // BSS names are optional - use empty if file doesn't exist
-        let bss_names_path = dir.join("bss.json");
-        let bss_names = if bss_names_path.exists() {
-            BssNames::load_from_file(&bss_names_path)?
-        } else {
-            BssNames::default()
-        };
-
-        // Pointers are optional - use empty if file doesn't exist
-        let pointers_path = dir.join("pointers.json");
-        let pointers = if pointers_path.exists() {
-            Pointers::load_from_file(&pointers_path)?
-        } else {
-            Pointers::default()
-        };
+        let relocations =
+            load_optional(&dir.join("relocations.json"), Relocations::load_from_file)?;
+        let bss_names = load_optional(&dir.join("bss.json"), BssNames::load_from_file)?;
+        let pointers = load_optional(&dir.join("pointers.json"), Pointers::load_from_file)?;
 
         Ok(Annotations {
             labels,
