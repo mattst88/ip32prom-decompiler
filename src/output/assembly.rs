@@ -18,6 +18,7 @@ use crate::output::util::{OutputFile, count_consecutive_words, create_output_fil
 use crate::output::writer::{AssemblyWriter, build_comment};
 use crate::output::{IMAGES_DIR, SOUNDS_DIR};
 use crate::section::{DataType, Section, escape_string, subsection_name};
+use crate::sequencer::Instruction;
 use crate::shdr::{
     ELF_OFFSET_EHSIZE, ELF_OFFSET_PHNUM, ELF_OFFSET_PHOFF, ELF_OFFSET_SHNUM, ELF_OFFSET_SHOFF,
     SHDR_SIZE, SUBSECTION_HEADER_SIZE,
@@ -345,6 +346,54 @@ fn emit_tunes(
     Ok(offset)
 }
 
+/// Emit a program for the sequencer of an Adaptec SCSI controller.
+/// Returns the new offset after the program.
+fn emit_sequencer(
+    w: &mut AssemblyWriter<OutputFile>,
+    ctx: &mut EmissionContext,
+    offset: usize,
+) -> Result<usize> {
+    let section = ctx.section;
+    let (start, block) = section
+        .data_block_at(offset)
+        .with_context(|| format!("No sequencer program at offset {:#x}", offset))?;
+    let end = start + block.size;
+
+    w.blank_line()?;
+    for offset in (start..end).step_by(4) {
+        let addr = section.offset_to_addr(offset);
+        if let Some(label) = ctx.labels.get(addr) {
+            w.label(label, addr)?;
+        }
+        if offset == start {
+            w.raw("\tseq_start")?;
+        }
+        let comment = ctx.comments.remove(addr);
+        match Instruction::decode(&section.data[offset..offset + 4]) {
+            Some(insn) => {
+                // add_data_blocks() labeled all the targets
+                let formatted = insn.format(|target| {
+                    let addr = section.offset_to_addr(start + target * 4);
+                    ctx.labels
+                        .get(addr)
+                        .cloned()
+                        .expect("label of branch target")
+                });
+                w.instruction(&formatted, false, comment.as_deref())?;
+            }
+            None => w.word_fallback(
+                read_word(&section.data, offset),
+                false,
+                None,
+                comment.as_deref(),
+            )?,
+        }
+    }
+    w.raw(&format!("\tseq_end {:#x}", block.size))?;
+    w.blank_line()?;
+    Ok(end)
+}
+
 /// Include the files generated from the tunes. This is at the start of the
 /// section because code uses the constants that they define.
 fn emit_tune_includes(w: &mut AssemblyWriter<OutputFile>, section: &Section) -> Result<()> {
@@ -603,6 +652,10 @@ fn emit_code_range(
             }
             DataType::Sound => {
                 offset = emit_tunes(w, ctx, offset)?;
+                prev_was_branch = false;
+            }
+            DataType::Sequencer => {
+                offset = emit_sequencer(w, ctx, offset)?;
                 prev_was_branch = false;
             }
         }

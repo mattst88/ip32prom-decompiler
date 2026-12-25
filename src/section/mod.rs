@@ -18,6 +18,7 @@ use crate::annotations::{
 };
 use crate::hardware::memmap::ROM_START;
 use crate::mips::format::label_for_addr;
+use crate::sequencer::Instruction;
 use crate::shdr::{
     SHDR_SIZE, SUBSECTION_HEADER_SIZE, SUBSECTION_RODATA, SUBSECTION_RWDATA, SUBSECTION_TEXT, Shdr,
 };
@@ -560,7 +561,11 @@ impl Section {
                 let dtype = self.data_type_at(slot_offset);
                 if matches!(
                     dtype,
-                    DataType::Code | DataType::String | DataType::Image | DataType::Sound
+                    DataType::Code
+                        | DataType::String
+                        | DataType::Image
+                        | DataType::Sound
+                        | DataType::Sequencer
                 ) {
                     continue;
                 }
@@ -601,9 +606,10 @@ impl Section {
             .collect()
     }
 
-    /// Record the annotated data blocks that are in this section.
+    /// Record the annotated data blocks that are in this section, and label the
+    /// branch targets of sequencer programs.
     /// Like `extract_images()`, this should be called before `analyze()`.
-    pub fn add_data_blocks(&mut self, blocks: &DataBlocks) -> Result<()> {
+    pub fn add_data_blocks(&mut self, blocks: &DataBlocks, labels: &mut Labels) -> Result<()> {
         for addr in blocks.keys() {
             let (Some(block), Some(start)) = (blocks.get(addr), self.addr_to_offset(addr)) else {
                 continue;
@@ -614,6 +620,34 @@ impl Section {
                 "Invalid size of the data block at {:#010x}",
                 addr
             );
+            if block.sequencer {
+                ensure!(
+                    labels.contains_key(addr),
+                    "The sequencer program at {:#010x} has no label",
+                    addr
+                );
+                for offset in (start..end).step_by(4) {
+                    let dtype = self.data_types.insert(offset, DataType::Sequencer);
+                    ensure!(
+                        dtype.is_some_and(|dtype| dtype.is_data_like()),
+                        "The sequencer program at {:#010x} overlaps something else",
+                        addr
+                    );
+                    let target = Instruction::decode(&self.data[offset..offset + 4])
+                        .and_then(|insn| insn.branch_target());
+                    if let Some(target) = target {
+                        ensure!(
+                            target * 4 < block.size,
+                            "Branch out of the sequencer program at {:#010x}",
+                            self.offset_to_addr(offset)
+                        );
+                        let target_addr = self.offset_to_addr(start + target * 4);
+                        if !labels.contains_key(target_addr) {
+                            labels.insert(target_addr, format!("seq_{:#05x}", target));
+                        }
+                    }
+                }
+            }
             self.data_blocks.insert(start, block.clone());
         }
         Ok(())

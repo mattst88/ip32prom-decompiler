@@ -14,6 +14,7 @@ pub enum DataType {
     String,
     Image,
     Sound,
+    Sequencer,
     PadZero,
     PadOnes,
     Unknown,
@@ -50,6 +51,7 @@ impl DataType {
             DataType::String => 's',
             DataType::Image => 'i',
             DataType::Sound => 'n',
+            DataType::Sequencer => 'q',
             DataType::PadZero => '0',
             DataType::PadOnes => '1',
             DataType::Unknown => 'u',
@@ -59,15 +61,16 @@ impl DataType {
     /// Returns the hex color code for this data type in XPM visualization.
     pub fn xpm_color(self) -> &'static str {
         match self {
-            DataType::Header => "#1e90ff",  // Blue
-            DataType::Code => "#dc143c",    // Red
-            DataType::Data => "#ffff00",    // Yellow
-            DataType::String => "#00ff00",  // Green
-            DataType::Image => "#ff00ff",   // Magenta
-            DataType::Sound => "#ffa500",   // Orange
-            DataType::PadZero => "#000000", // Black
-            DataType::PadOnes => "#ffffff", // White
-            DataType::Unknown => "#808080", // Gray
+            DataType::Header => "#1e90ff",    // Blue
+            DataType::Code => "#dc143c",      // Red
+            DataType::Data => "#ffff00",      // Yellow
+            DataType::String => "#00ff00",    // Green
+            DataType::Image => "#ff00ff",     // Magenta
+            DataType::Sound => "#ffa500",     // Orange
+            DataType::Sequencer => "#00ffff", // Cyan
+            DataType::PadZero => "#000000",   // Black
+            DataType::PadOnes => "#ffffff",   // White
+            DataType::Unknown => "#808080",   // Gray
         }
     }
 }

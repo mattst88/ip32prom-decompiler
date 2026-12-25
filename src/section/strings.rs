@@ -86,10 +86,10 @@ pub fn discover_strings(section: &mut Section) {
             continue;
         }
 
-        // Skip code, image, and sound areas (their discovery runs before string discovery)
+        // Skip code, image, sound, and sequencer areas (their discovery runs before string discovery)
         if matches!(
             section.data_types.get(&i),
-            Some(DataType::Code | DataType::Image | DataType::Sound)
+            Some(DataType::Code | DataType::Image | DataType::Sound | DataType::Sequencer)
         ) {
             prev_was_string = false;
             i = next_aligned_pos(i + 4, is_env_section);

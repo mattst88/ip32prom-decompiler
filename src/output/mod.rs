@@ -141,7 +141,7 @@ pub fn process_all_sections(
 
         section.extract_images(&annotations.images, &mut annotations.labels)?;
         section.extract_sounds(&annotations.sounds, &mut annotations.labels)?;
-        section.add_data_blocks(&annotations.data_blocks)?;
+        section.add_data_blocks(&annotations.data_blocks, &mut annotations.labels)?;
         section.analyze(
             cs,
             &annotations.funcs,

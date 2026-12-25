@@ -294,6 +294,9 @@ annotation_map!(
 pub struct DataBlock {
     /// Size in bytes
     pub size: usize,
+    /// Whether it is a program for the sequencer of an Adaptec SCSI controller
+    #[serde(default)]
+    pub sequencer: bool,
 }
 
 annotation_map!(

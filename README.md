@@ -53,7 +53,7 @@ The assembly files are made more comprehensible with various annotations and oth
 | [jump_tables.json](annotations/jump_tables.json) | Tables of case addresses used by `switch` statements |
 | [images.json](annotations/images.json) | Images and fonts to extract |
 | [sounds.json](annotations/sounds.json) | Tunes to extract |
-| [data_blocks.json](annotations/data_blocks.json) | Blocks of data that would otherwise be split at strings |
+| [data_blocks.json](annotations/data_blocks.json) | Blocks of data that would otherwise be split at strings, and SCSI sequencer programs |
 
 The resulting assembly:
 
@@ -311,6 +311,15 @@ The files `output/sounds/tune_<N>.txt` are part of the source of the PROM image.
 - The firmware sets the codec to 34 kHz, but the notes are tuned for 44.1 kHz, so they sound about 4.5 semitones lower than their names.
 - Changing a `.wav` file has no effect on the PROM image.
 - As with the images, running the decompiler again overwrites the changes.
+
+#### Changing the SCSI Sequencer Program
+
+The Adaptec AIC-7880 SCSI controller has a small processor, the sequencer, whose program the driver loads from `aic7880_sequencer` in `firmware.S`. It isn't the program from the Linux and FreeBSD drivers, but the instruction set is the same.
+
+- The `seq_*` macros in `macros.inc` assemble the instructions. The syntax is based on that of `aicasm`, the assembler in those drivers.
+- The registers and their bits have the names from `aic7xxx.reg` in those drivers, with the prefix `AIC_`. The layout of the scratch RAM (`AIC_SCRATCH`) and the sequencer control blocks (`AIC_SCB`) is specific to this program, so those are only numbered.
+- The program can't have more than its original 424 instructions. The build fails if it does.
+- The driver starts the program at the jumps at its beginning, so they must stay in place.
 
 ## Testing
 

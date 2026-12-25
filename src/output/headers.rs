@@ -48,6 +48,7 @@ use crate::hardware::memmap::{
 };
 use crate::mips::format::{BRK_DIVZERO, BRK_OVERFLOW, CACHE_OP_NAMES, CACHE_TYPE_NAMES};
 use crate::mips::regs::{CP0_REG_NAMES, GPR_NAMES};
+use crate::sequencer;
 use crate::shdr::{
     SECTION_TYPE_CODE, SECTION_TYPE_DATA, SECTION_TYPE_LOADABLE, SHDR_OFFSET_CHECKSUM,
     SHDR_OFFSET_MAGIC, SHDR_OFFSET_NAME, SHDR_OFFSET_NAME_LEN, SHDR_OFFSET_SECTION_LEN,
@@ -153,6 +154,7 @@ pub fn generate_definitions_header(
     emit_crime_definitions(&mut file, sys_consts)?;
     emit_gbe_definitions(&mut file, sys_consts)?;
     emit_rtc_definitions(&mut file, sys_consts)?;
+    emit_sequencer_definitions(&mut file)?;
     emit_bss_names(&mut file, bss_names)?;
 
     writeln!(file, "#endif /* _DEFINITIONS_H_ */")?;
@@ -959,6 +961,52 @@ fn emit_rtc_definitions(file: &mut OutputFile, sys_consts: &SystemConstants) -> 
     Ok(())
 }
 
+/// Emit definitions for the sequencer of Adaptec SCSI controllers
+fn emit_sequencer_definitions(file: &mut OutputFile) -> Result<()> {
+    writeln!(file, "/* Adaptec AIC-7880 Sequencer Definitions */")?;
+    emit_sequencer_constant(file, "A", 0, "as an immediate, the accumulator")?;
+    emit_sequencer_registers(file, sequencer::REGISTERS)?;
+    emit_sequencer_constant(file, "PHASE_MASK", sequencer::PHASE_MASK, "")?;
+    for (value, name) in sequencer::PHASES.iter().chain(sequencer::MESSAGES) {
+        emit_sequencer_constant(file, name, *value, "")?;
+    }
+    writeln!(file, "#define AIC_NOT(bits)\t(~(bits)&0xff)")?;
+    writeln!(file)?;
+    Ok(())
+}
+
+/// Emit the addresses of registers, and the values of their bits
+fn emit_sequencer_registers(
+    file: &mut OutputFile,
+    registers: &[sequencer::Register],
+) -> Result<()> {
+    for reg in registers {
+        if reg.size == 1 {
+            emit_sequencer_constant(file, reg.name, reg.addr, reg.comment)?;
+        } else {
+            let name = format!("AIC_{}(n)", reg.name);
+            let value = format_args!("({:#04x}+(n))", reg.addr);
+            let comment = Some(reg.comment).filter(|comment| !comment.is_empty());
+            emit_define_fn(file, &name, value, comment)?;
+        }
+        for (i, bit) in reg.bits.iter().enumerate().filter(|(_, b)| !b.is_empty()) {
+            emit_sequencer_constant(file, bit, 0x80 >> i, "")?;
+        }
+    }
+    Ok(())
+}
+
+fn emit_sequencer_constant(
+    file: &mut OutputFile,
+    name: &str,
+    value: u8,
+    comment: &str,
+) -> Result<()> {
+    let comment = Some(comment).filter(|comment| !comment.is_empty());
+    let value = format_args!("{:#04x}", value);
+    emit_define_fn(file, &format!("AIC_{}", name), value, comment)
+}
+
 /// Emit BSS variable name definitions.
 /// Maps symbolic names to numeric offsets from BSS_BASE.
 fn emit_bss_names(file: &mut OutputFile, bss_names: &BssNames) -> Result<()> {
@@ -1224,6 +1272,154 @@ subsection_\addr\()_end = .
 .if (\name\()_WIDTH != \width) || (\name\()_HEIGHT != \height)
 	.error "bitmap \name is not \width x \height pixels"
 .endif
+.endm
+
+/*
+ * Instructions of the sequencer of Adaptec AIC-7xxx SCSI controllers, in the
+ * format for those older than the AIC-7890. They are modeled on the syntax of
+ * aicasm, from the Linux and FreeBSD drivers, but always name both the destination
+ * and the source.
+ *
+ * An immediate of AIC_A (0) stands for the accumulator, except in jumps and calls.
+ * Those set SINDEX to the source ORed with the immediate. There are no delay slots.
+ */
+.macro seq_start
+.set seq_base, .
+.endm
+
+/*
+ * Pad the program to its size in the original firmware. The driver always loads
+ * that many bytes, and some code has hardcoded addresses of what follows.
+ */
+.macro seq_end size
+.if (. - seq_base) > \size
+	.error "the sequencer program is larger than \size bytes"
+.else
+	.fill \size - (. - seq_base), 1, 0
+.endif
+.endm
+
+.macro seq_alu opcode, dst, src, imm, ret
+.ifc \ret,ret
+	.byte	\imm, \src, \dst, (\opcode << 1) | 1
+.else
+.ifnb \ret
+	.error "expected ret instead of \ret"
+.endif
+	.byte	\imm, \src, \dst, \opcode << 1
+.endif
+.endm
+
+.macro seq_branch opcode, src, imm, target
+	.byte	\imm, \src, ((\target - seq_base) >> 2) & 0xff, (\opcode << 1) | ((\target - seq_base) >> 10)
+.endm
+
+.macro seq_or dst:req, src:req, imm:req, ret
+	seq_alu 0, \dst, \src, \imm, \ret
+.endm
+.macro seq_and dst:req, src:req, imm:req, ret
+	seq_alu 1, \dst, \src, \imm, \ret
+.endm
+.macro seq_xor dst:req, src:req, imm:req, ret
+	seq_alu 2, \dst, \src, \imm, \ret
+.endm
+.macro seq_add dst:req, src:req, imm:req, ret
+	seq_alu 3, \dst, \src, \imm, \ret
+.endm
+.macro seq_adc dst:req, src:req, imm:req, ret
+	seq_alu 4, \dst, \src, \imm, \ret
+.endm
+
+/* The value is the count to rotate left by, bit 3 for a right shift, and the number of bits to clear << 4 */
+.macro seq_shift dst:req, src:req, value:req, ret
+	seq_alu 5, \dst, \src, \value, \ret
+.endm
+.macro seq_rol dst:req, src:req, count:req, ret
+	seq_alu 5, \dst, \src, \count, \ret
+.endm
+.macro seq_shl dst:req, src:req, count:req, ret
+	seq_alu 5, \dst, \src, ((\count<<4)|\count), \ret
+.endm
+.macro seq_shr dst:req, src:req, count:req, ret
+	seq_alu 5, \dst, \src, ((\count<<4)|(8-\count)|8), \ret
+.endm
+
+.macro seq_mov dst:req, src:req, ret
+	seq_alu 1, \dst, \src, 0xff, \ret
+.endm
+/* The immediate can't be 0. Use seq_clr for that. */
+.macro seq_mvi dst:req, imm:req, ret
+.if (\imm) == 0
+	.error "use seq_clr to clear a register"
+.endif
+	seq_alu 0, \dst, AIC_ALLZEROS, \imm, \ret
+.endm
+.macro seq_clr dst:req, ret
+	seq_alu 1, \dst, AIC_ALLZEROS, AIC_A, \ret
+.endm
+.macro seq_ret
+	seq_alu 1, AIC_NONE, AIC_ALLZEROS, 0xff, ret
+.endm
+
+.macro seq_jmp target:req
+	seq_branch 8, AIC_SINDEX, 0, \target
+.endm
+.macro seq_mov_jmp src:req, target:req
+	seq_branch 8, \src, 0, \target
+.endm
+.macro seq_mvi_jmp imm:req, target:req
+	seq_branch 8, AIC_ALLZEROS, \imm, \target
+.endm
+.macro seq_or_jmp src:req, imm:req, target:req
+	seq_branch 8, \src, \imm, \target
+.endm
+.macro seq_jc target:req
+	seq_branch 9, AIC_SINDEX, 0, \target
+.endm
+.macro seq_mov_jc src:req, target:req
+	seq_branch 9, \src, 0, \target
+.endm
+.macro seq_mvi_jc imm:req, target:req
+	seq_branch 9, AIC_ALLZEROS, \imm, \target
+.endm
+.macro seq_or_jc src:req, imm:req, target:req
+	seq_branch 9, \src, \imm, \target
+.endm
+.macro seq_jnc target:req
+	seq_branch 10, AIC_SINDEX, 0, \target
+.endm
+.macro seq_mov_jnc src:req, target:req
+	seq_branch 10, \src, 0, \target
+.endm
+.macro seq_mvi_jnc imm:req, target:req
+	seq_branch 10, AIC_ALLZEROS, \imm, \target
+.endm
+.macro seq_or_jnc src:req, imm:req, target:req
+	seq_branch 10, \src, \imm, \target
+.endm
+.macro seq_call target:req
+	seq_branch 11, AIC_SINDEX, 0, \target
+.endm
+.macro seq_mov_call src:req, target:req
+	seq_branch 11, \src, 0, \target
+.endm
+.macro seq_mvi_call imm:req, target:req
+	seq_branch 11, AIC_ALLZEROS, \imm, \target
+.endm
+.macro seq_or_call src:req, imm:req, target:req
+	seq_branch 11, \src, \imm, \target
+.endm
+.macro seq_cmp_jne src:req, imm:req, target:req
+	seq_branch 12, \src, \imm, \target
+.endm
+.macro seq_test_jnz src:req, imm:req, target:req
+	seq_branch 13, \src, \imm, \target
+.endm
+.macro seq_cmp_je src:req, imm:req, target:req
+	seq_branch 14, \src, \imm, \target
+.endm
+.macro seq_test_jz src:req, imm:req, target:req
+	seq_branch 15, \src, \imm, \target
 .endm
 "#;
 
