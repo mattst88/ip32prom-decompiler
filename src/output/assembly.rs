@@ -357,7 +357,10 @@ fn emit_image(
             prefix, width, height
         ))?;
     }
-    if matches!(image.format, ImageFormat::Bitmap | ImageFormat::Font(_)) {
+    if matches!(
+        image.format,
+        ImageFormat::Bitmap | ImageFormat::Cursor | ImageFormat::Font(_)
+    ) {
         w.blank_line()?;
         return Ok(image.end);
     }

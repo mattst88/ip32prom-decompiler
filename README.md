@@ -276,7 +276,7 @@ The decompiled PROM image is in `output/`, complete with:
 - a `macros.inc` file containing GNU GAS macros used by the assembly sources
 - assembly sources (`.S`) themselves, one for each section in the PROM image
 - linker scripts, needed to set the virtual memory addresses
-- XPM and BDF files in `images/`, containing the icons, logo, fonts, and other bitmaps
+- XPM and BDF files in `images/`, containing the icons, logo, fonts, mouse pointer, and other bitmaps
 - a `Makefile` to build the PROM image from these files
 
 In addition, the following ancillary files are generated:
@@ -291,6 +291,7 @@ The files in `output/images/` are part of the source of the PROM image. Edit one
 - The palette entries of XPM files have symbolic names that say what they mean in the PROM: `color_<N>` is an index into the color map, and `none` is transparent. The logo uses `background` and `foreground` instead, and the uncompressed bitmaps use `none` and `foreground`. The colors themselves are only for display. Use an editor that preserves the names, such as a text editor.
 - BDF fonts must keep the same set of characters, because the firmware selects glyphs by their position in the font.
 - The `keycap_*` bitmaps, which outline a key like "Esc" in text, must keep their dimensions, because the `keycap_glyphs` table depends on them. Only the left 9 pixels of each are drawn.
+- `pointer_cursor` must be 32 pixels wide. Its `color_1` and `color_2` are the cursor's own colors, not color map indices, and are set by the code of `gbe_init_cursor`.
 - The data of an image or font can't be larger than it originally was. The build fails if it is.
 - Running the decompiler again, which `make` does if its source or the annotations have changed, overwrites the changes.
 

@@ -51,17 +51,15 @@ impl IndexedImage {
         }
     }
 
-    /// Get the rows of a two-color image as bits, from the bottom up. The
-    /// symbols are those of a clear and a set bit.
-    pub fn to_bits(&self, symbols: [&str; 2]) -> Result<Vec<Vec<bool>>> {
-        let bits = self
-            .palette
+    /// Get the position in `symbols` of the symbol of each palette entry.
+    pub fn palette_values(&self, symbols: &[&str]) -> Result<Vec<u8>> {
+        self.palette
             .iter()
             .map(|entry| {
                 symbols
                     .iter()
                     .position(|symbol| *symbol == entry.symbol)
-                    .map(|bit| bit == 1)
+                    .map(|value| value as u8)
                     .with_context(|| {
                         format!(
                             "Palette entry {:?} is not one of {:?}",
@@ -69,12 +67,18 @@ impl IndexedImage {
                         )
                     })
             })
-            .collect::<Result<Vec<bool>>>()?;
+            .collect()
+    }
+
+    /// Get the rows of a two-color image as bits, from the bottom up. The
+    /// symbols are those of a clear and a set bit.
+    pub fn to_bits(&self, symbols: [&str; 2]) -> Result<Vec<Vec<bool>>> {
+        let values = self.palette_values(&symbols)?;
         Ok(self
             .pixels
             .chunks(self.width)
             .rev()
-            .map(|row| row.iter().map(|&pixel| bits[pixel]).collect())
+            .map(|row| row.iter().map(|&pixel| values[pixel] == 1).collect())
             .collect())
     }
 

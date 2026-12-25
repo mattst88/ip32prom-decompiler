@@ -233,6 +233,8 @@ pub enum ImageAnnotation {
         width: usize,
         height: usize,
     },
+    /// Hardware cursor glyph, 32 pixels wide. The address is that of its data.
+    Cursor { name: String, height: usize },
     /// Bitmap font. The address is that of its glyph table. The encodings are
     /// the codes of its characters, like "32-126,161".
     Font { name: String, encodings: String },

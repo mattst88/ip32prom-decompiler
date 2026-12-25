@@ -5,7 +5,7 @@ use anyhow::{Context, Result, ensure};
 
 use super::{DataType, Section};
 use crate::annotations::{ImageAnnotation, Images, Labels};
-use crate::image::{self, Bitmap, Font, ICON_HEADER_SIZE, Icon, ImageFormat, RleImage};
+use crate::image::{self, Bitmap, Cursor, Font, ICON_HEADER_SIZE, Icon, ImageFormat, RleImage};
 use crate::output::util::read_word;
 
 /// Size of the width and height that follow a run-length encoded image
@@ -13,8 +13,8 @@ const RLE_DIMENSIONS_SIZE: usize = 8;
 
 /// An image or font found in a section. The data that is generated from the
 /// extracted file is followed by fields that describe it: the header of an
-/// icon, or the width and height of a run-length encoded image. Bitmaps and
-/// fonts have no such fields.
+/// icon, or the width and height of a run-length encoded image. Bitmaps,
+/// cursors, and fonts have no such fields.
 #[derive(Debug, Clone)]
 pub struct SectionImage {
     pub name: String,
@@ -43,7 +43,7 @@ impl SectionImage {
                 (self.fields, format!("{}_width", self.name)),
                 (self.fields + 4, format!("{}_height", self.name)),
             ],
-            ImageFormat::Bitmap => vec![(self.start, self.name.clone())],
+            ImageFormat::Bitmap | ImageFormat::Cursor => vec![(self.start, self.name.clone())],
             ImageFormat::Font(_) => std::iter::once((self.start, format!("{}_bitmaps", self.name)))
                 .chain(self.glyphs.map(|o| (o, format!("{}_glyphs", self.name))))
                 .collect(),
@@ -137,6 +137,20 @@ impl Section {
                     format: ImageFormat::Bitmap,
                     text: bitmap.to_image().to_xpm(name)?,
                     fixed_dimensions: Some((*width, *height)),
+                    start: offset,
+                    glyphs: None,
+                    fields: end,
+                    end,
+                }
+            }
+            ImageAnnotation::Cursor { name, height } => {
+                let cursor = Cursor::decode(&self.data[offset..], *height)?;
+                let end = offset + cursor.encode().len();
+                SectionImage {
+                    name: name.clone(),
+                    format: ImageFormat::Cursor,
+                    text: cursor.to_image()?.to_xpm(name)?,
+                    fixed_dimensions: None,
                     start: offset,
                     glyphs: None,
                     fields: end,

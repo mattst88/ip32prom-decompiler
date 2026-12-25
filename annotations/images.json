@@ -11,6 +11,7 @@
 { "0x81058630": { "type": "icon", "name": "select_keyboard_layout" } },
 { "0x8105ed10": { "type": "rle", "name": "o2_logo", "width": 494, "height": 237 } },
 { "0x8105ca0c": { "type": "font", "name": "screen_font", "encodings": "32-126,161-255" } },
+{ "0x810587b0": { "type": "cursor", "name": "pointer_cursor", "height": 16 } },
 { "0x8105cffc": { "type": "bitmap", "name": "keycap_left", "width": 10, "height": 20 } },
 { "0x8105d024": { "type": "bitmap", "name": "keycap_edge", "width": 16, "height": 2 } },
 { "0x8105d028": { "type": "bitmap", "name": "keycap_right", "width": 9, "height": 20 } },
