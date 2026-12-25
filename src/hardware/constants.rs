@@ -107,7 +107,6 @@ impl SystemConstants {
             M!(RAM_VECTOR_CACHE_ERROR),
             M!(RAM_VECTOR_GENERAL),
             // System ROM
-            M!(ROM_SIZE),
             M!(ROM_START),
             M!(ROM_END),
             // Low memory areas
